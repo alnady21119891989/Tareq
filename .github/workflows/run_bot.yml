@@ -19,5 +19,5 @@ jobs:
       - name: Install ccxt
         run: pip install ccxt
       - name: Run Bot
-        run: timeout 20500 python bot.py || true
+        run: timeout 20500 python bot.py || 
         
