@@ -51,7 +51,8 @@ RIBA_LENDING_COINS = {
 }
 
 def is_excluded_coin(symbol):
-    base_coin = symbol.split('/').upper()
+    base_coin, _ = symbol.split('/')
+    base_coin = base_coin.upper()
     if any(tag in symbol for tag in LEVERAGED_TAGS):
         return True
     if any(meme in base_coin for meme in MEME_KEYWORDS):
@@ -93,18 +94,18 @@ def check_real_liquidity(symbol):
         orderbook = exchange.fetch_order_book(symbol, limit=5)
         if not orderbook['bids'] or not orderbook['asks']:
             return False
-        best_bid = orderbook['bids']
-        best_ask = orderbook['asks']
+        best_bid, _ = next(iter(orderbook['bids']))
+        best_ask, _ = next(iter(orderbook['asks']))
         spread = ((best_ask - best_bid) / best_bid) * 100
         if spread > 5.0:
             return False
-        bids_usdt = sum([bid * bid for bid in orderbook['bids']])
+        bids_usdt = sum(price * qty for price, qty in orderbook['bids'])
         if bids_usdt < MIN_BUY_WALL_USDT:
             return False
 
         trades = exchange.fetch_trades(symbol, limit=20)
-        buy_volume_usdt = sum([t['cost'] for t in trades if t['side'] == 'buy'])
-        sell_volume_usdt = sum([t['cost'] for t in trades if t['side'] == 'sell'])
+        buy_volume_usdt = sum(t['cost'] for t in trades if t['side'] == 'buy')
+        sell_volume_usdt = sum(t['cost'] for t in trades if t['side'] == 'sell')
 
         return buy_volume_usdt >= MIN_REAL_TRADES_USDT and buy_volume_usdt > sell_volume_usdt
     except Exception:
@@ -129,7 +130,7 @@ def manage_position(symbol, entry_price, total_amount, is_crash_coin=True):
             
             if is_crash_coin:
                 if pnl_percent >= CRASH_FULL_SELL_PROFIT:
-                    print(f"Profit +50% hit! Selling 100%...", flush=True)
+                    print("Profit +50% hit! Selling 100%...", flush=True)
                     exchange.create_market_sell_order(symbol, remaining_amount)
                     break
             else:
@@ -215,4 +216,3 @@ def start_bot():
 if __name__ == '__main__':
     threading.Thread(target=run_web_server, daemon=True).start()
     start_bot()
-
