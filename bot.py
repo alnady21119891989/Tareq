@@ -31,31 +31,26 @@ def load_all_memes():
             headers={'User-Agent': 'Mozilla/5.0'}
         )
         with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read().decode())
-            for coin in data:
+            for coin in json.loads(resp.read().decode()):
                 MEME_SET.add(coin['symbol'].upper())
-        print(f"Loaded {len(MEME_SET)} meme coins into blocklist!", flush=True)
+        print(f"Loaded {len(MEME_SET)} meme coins!", flush=True)
     except Exception:
-        print("Using built-in & Gate.io deep meme filter.", flush=True)
+        print("Deep meme filter active.", flush=True)
 
 def is_clean(symbol):
     base, _ = symbol.split('/')
     base = base.upper()
-    if any(t in symbol for t in BAD_TAGS) or base in MEME_SET:
-        return False
-    if any(k in base for k in BAD_KEYWORDS):
+    if any(t in symbol for t in BAD_TAGS) or base in MEME_SET or any(k in base for k in BAD_KEYWORDS):
         return False
     try:
         m = exchange.market(symbol)
         info = m.get('info', {})
-        full_text = f"{info.get('name', '')} {info.get('base_name', '')} {info.get('tags', '')} {info.get('category', '')}".upper()
-        if any(k in full_text for k in BAD_KEYWORDS) or any(m_sym in full_text.split() for m_sym in MEME_SET):
+        full = f"{info.get('name', '')} {info.get('base_name', '')} {info.get('tags', '')} {info.get('category', '')}".upper()
+        if any(k in full for k in BAD_KEYWORDS) or any(ms in full.split() for ms in MEME_SET):
             return False
         dt = info.get('delisting_time') or info.get('delist_time')
-        if dt:
-            ts = float(dt) / (1000.0 if float(dt) > 1e12 else 1.0)
-            if (ts - time.time()) / 3600.0 <= 120:
-                return False
+        if dt and ((float(dt) / (1000.0 if float(dt) > 1e12 else 1.0)) - time.time()) / 3600.0 <= 120:
+            return False
         return m.get('active', True)
     except Exception:
         return True
@@ -69,17 +64,16 @@ def check_active_surge(symbol):
         ask, _ = next(iter(ob['asks']))
         if ((ask - bid) / bid) * 100 > 4.0 or sum(p * q for p, q in ob['bids']) < 120:
             return False
-        
         tr = exchange.fetch_trades(symbol, limit=25)
         now_ms = time.time() * 1000
-        recent_buys = sum(t['cost'] for t in tr if t['side'] == 'buy' and (now_ms - t['timestamp']) <= 300000)
-        recent_sells = sum(t['cost'] for t in tr if t['side'] == 'sell' and (now_ms - t['timestamp']) <= 300000)
-        return recent_buys >= 150 and recent_buys > recent_sells
+        buys = sum(t['cost'] for t in tr if t['side'] == 'buy' and (now_ms - t['timestamp']) <= 300000)
+        sells = sum(t['cost'] for t in tr if t['side'] == 'sell' and (now_ms - t['timestamp']) <= 300000)
+        return buys >= 150 and buys > sells
     except Exception:
         return False
 
 def place_limit_buy(symbol, price, usdt_amount):
-    lim = price * 1.02
+    lim = price * 1.015
     order = exchange.create_limit_buy_order(symbol, usdt_amount / lim, lim)
     time.sleep(3)
     st = exchange.fetch_order(order['id'], symbol)
@@ -94,87 +88,67 @@ def place_limit_buy(symbol, price, usdt_amount):
 
 def manage(symbol, entry, amt, spent):
     high = entry
-    rem_initial = max(0.0, TRADE_USDT - spent) # المبلغ المتبقي من الـ 12.2$ الأولى (مثل 7$)
+    rem_initial = max(0.0, TRADE_USDT - spent)
     dca_done = False
-    print(f"Bought {symbol} at {entry} | Spent:{spent:.2f}$ | RemInitial:{rem_initial:.2f}$", flush=True)
-    
+    print(f"Bought {symbol} at {entry} | Spent:{spent:.2f}$", flush=True)
     while True:
         try:
             curr = exchange.fetch_ticker(symbol)['last']
             high = max(high, curr)
             pnl = ((curr - entry) / entry) * 100
             drop = ((high - curr) / high) * 100
-            print(f"[{symbol}] Price:{curr} | AvgEntry:{entry} | PnL:{pnl:.2f}% | DCA:{dca_done}", flush=True)
+            print(f"[{symbol}] Price:{curr} | Avg:{entry} | PnL:{pnl:.2f}% | DCA:{dca_done}", flush=True)
 
-            # 1. إذا بقي مبلغ من الدفعة الأولى (مثلاً 7$) وهبط السعر -2% تحت نقطة الشراء: إكمال الدفعة الأولى بسعر أرخص
             if rem_initial >= 2.0 and pnl <= -2.0:
-                print(f"Minor dip -2%! Buying remaining {rem_initial:.2f}$ at cheaper price...", flush=True)
-                t_p, t_amt, t_spent = place_limit_buy(symbol, curr, rem_initial)
+                _, t_amt, t_spent = place_limit_buy(symbol, curr, rem_initial)
                 if t_amt > 0:
-                    total_cost = (entry * amt) + t_spent
-                    amt += t_amt
-                    entry = total_cost / amt
-                    high = max(entry, curr)
-                    rem_initial = 0.0
-                    print(f"Initial order completed! New AvgEntry:{entry}", flush=True)
+                    entry = ((entry * amt) + t_spent) / (amt + t_amt)
+                    amt += t_amt; high = max(entry, curr); rem_initial = 0.0
+                    print(f"Top-up done! New Avg:{entry}", flush=True)
 
-            # 2. التعزيز الكامل (12.2$) إذا هبط السعر بأكثر من -10%
             if not dca_done and pnl <= -10.0:
-                print(f"Drop > 10% ({pnl:.2f}%)! Executing full DCA buy...", flush=True)
-                dca_p, dca_amt, dca_spent = place_limit_buy(symbol, curr, TRADE_USDT)
+                _, dca_amt, dca_spent = place_limit_buy(symbol, curr, TRADE_USDT)
                 if dca_amt > 0:
-                    total_cost = (entry * amt) + dca_spent
-                    amt += dca_amt
-                    entry = total_cost / amt
-                    high = max(entry, curr)
-                    dca_done = True
-                    rem_initial = 0.0
-                    print(f"DCA Success! New AvgEntry:{entry} | Target now: +12% full exit", flush=True)
+                    entry = ((entry * amt) + dca_spent) / (amt + dca_amt)
+                    amt += dca_amt; high = max(entry, curr); dca_done = True; rem_initial = 0.0
+                    print(f"DCA done! New Avg:{entry} | Target +12%", flush=True)
 
-            # 3. إذا تم التعزيز: بيع كامل الكميات (100%) فور الوصول لربح +12%
             if dca_done and pnl >= 12.0:
                 exchange.create_market_sell_order(symbol, amt)
-                print(f"DCA Recovery Target +12% Hit ({pnl:.2f}%)! Sold 100%!", flush=True)
+                print(f"Sold 100% after DCA at +{pnl:.2f}%!", flush=True)
                 break
 
-            # 4. إذا لم يتم التعزيز: تفعيل الوقف المتحرك بدءاً من +25% والبيع عند ارتداد 8% من القمة
             if not dca_done and pnl >= 25.0 and drop >= 8.0:
                 exchange.create_market_sell_order(symbol, amt)
-                print(f"Trailing Stop Hit at +{pnl:.2f}% (High:{high})! Sold 100%!", flush=True)
+                print(f"Sold 100% at +{pnl:.2f}% (High:{high})!", flush=True)
                 break
-
             time.sleep(3)
         except Exception as e:
             print(f"Err: {e}", flush=True)
             time.sleep(3)
 
 def run():
-    print("Smart Staggered-Fill (-2%) + DCA (-10%/+12%) + Trailing (+25%/8%) Starting...", flush=True)
+    print("Early-Entry Radar (+5% to +11%) + DCA (-10%/+12%) + Trailing (+25%/8%)...", flush=True)
     load_all_memes()
     exchange.load_markets()
     lows, history, reload_t = {}, {}, time.time()
     while True:
         try:
             if time.time() - reload_t > 900:
-                exchange.load_markets(True)
-                reload_t = time.time()
+                exchange.load_markets(True); reload_t = time.time()
             for sym, d in exchange.fetch_tickers().items():
                 if not sym.endswith('/USDT') or not is_clean(sym):
                     continue
                 p, chg, vol = d.get('last'), d.get('percentage'), d.get('quoteVolume')
                 if not p or vol is None:
                     continue
-                
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if sym not in lows or p < lows[sym]:
-                        lows[sym] = p
-                        print(f"Crash: {sym} ({chg:.1f}%) Low:{p}", flush=True)
-                        continue
+                        lows[sym] = p; continue
                     if ((p - lows[sym]) / lows[sym]) * 100 >= 6.0 and check_active_surge(sym):
                         avg_p, filled, spent = place_limit_buy(sym, p, TRADE_USDT)
                         if filled > 0:
-                            manage(sym, avg_p, filled, spent)
-                            lows.clear(); history.clear(); break
+                            manage(sym, avg_p, filled, spent); lows.clear(); history.clear(); break
                 else:
                     lows.pop(sym, None)
 
@@ -182,17 +156,13 @@ def run():
                     if sym not in history:
                         history[sym] = deque(maxlen=30)
                     history[sym].append((p, vol))
-                    
                     old_p, old_vol = next(iter(history[sym]))
                     pump_5m = ((p - old_p) / old_p) * 100
-                    vol_jump_5m = vol - old_vol
-                    
-                    if 7.0 <= pump_5m <= 22.0 and vol_jump_5m >= 250 and check_active_surge(sym):
-                        print(f"5m Trend Surge in {sym}! Price:+{pump_5m:.1f}% | 5mVol:+{vol_jump_5m:.0f}$", flush=True)
+                    if 5.0 <= pump_5m <= 11.0 and (vol - old_vol) >= 250 and check_active_surge(sym):
+                        print(f"Early Surge in {sym} (+{pump_5m:.1f}%)!", flush=True)
                         avg_p, filled, spent = place_limit_buy(sym, p, TRADE_USDT)
                         if filled > 0:
-                            manage(sym, avg_p, filled, spent)
-                            lows.clear(); history.clear(); break
+                            manage(sym, avg_p, filled, spent); lows.clear(); history.clear(); break
             time.sleep(10)
         except Exception as e:
             print(f"Net err: {e}", flush=True)
