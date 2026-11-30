@@ -72,7 +72,6 @@ def check_active_surge(symbol):
         
         tr = exchange.fetch_trades(symbol, limit=25)
         now_ms = time.time() * 1000
-        # فحص الصفقات المنفذة في آخر 5 دقائق (300,000 مللي ثانية) لالتقاط الصعود المتدرج والسريع
         recent_buys = sum(t['cost'] for t in tr if t['side'] == 'buy' and (now_ms - t['timestamp']) <= 300000)
         recent_sells = sum(t['cost'] for t in tr if t['side'] == 'sell' and (now_ms - t['timestamp']) <= 300000)
         return recent_buys >= 150 and recent_buys > recent_sells
@@ -147,7 +146,6 @@ def run():
                 if not p or vol is None:
                     continue
                 
-                # 1. صيد الانهيارات (-70% إلى -99%)
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if sym not in lows or p < lows[sym]:
                         lows[sym] = p
@@ -161,17 +159,15 @@ def run():
                 else:
                     lows.pop(sym, None)
 
-                # 2. رصد الصعود المتدرج أو السريع خلال 5 دقائق في العملات (< 50,000$)
                 if vol <= 50000:
                     if sym not in history:
-                        history[sym] = deque(maxlen=30) # ذاكرة 30 فحص (~5 دقائق)
+                        history[sym] = deque(maxlen=30)
                     history[sym].append((p, vol))
                     
-                    old_p, old_vol = history[sym]
+                    old_p, old_vol = next(iter(history[sym]))
                     pump_5m = ((p - old_p) / old_p) * 100
                     vol_jump_5m = vol - old_vol
                     
-                    # صعود +7% إلى +22% خلال آخر 5 دقائق مع دخول 250$ سيولة إضافية على الأقل
                     if 7.0 <= pump_5m <= 22.0 and vol_jump_5m >= 250 and check_active_surge(sym):
                         print(f"5m Trend Surge in {sym}! Price:+{pump_5m:.1f}% | 5mVol:+{vol_jump_5m:.0f}$", flush=True)
                         avg_p, filled = place_limit_buy(sym, p)
@@ -185,3 +181,4 @@ def run():
 
 if __name__ == '__main__':
     run()
+                        
