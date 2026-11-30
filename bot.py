@@ -8,22 +8,31 @@ exchange = ccxt.gate({'apiKey': API_KEY, 'secret': SECRET_KEY, 'enableRateLimit'
 
 TRADE_USDT = 12.2
 BAD_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/')
-BAD_COINS = {
-    'DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','BOME','MEW','POPCAT','BRETT','TURBO','TRUMP','PENGU',
-    'FUN','WIN','BET','DICE','CASINO','ROLL','RLB','POKER','LOTTO','SPIN','SLOT','CHZ','SANTOS','LAZIO','PORTO','BAR','PSG','JUV','ACM','ASR','OG',
-    'AAVE','COMP','MKR','CRV','LQTY','RDNT','ALPACA','XVS','VENUS','SNX','DYDX','GMX','PERP','LEND','CREAM','YFI','SUSHI','UNI','CAKE','BAL','KAVA','JST','SUN','SPELL','TRU','ENA','ETHFI','MORPHO'
-}
+BAD_KEYWORDS = (
+    'DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','BOME','MEW',
+    'POPCAT','BRETT','TURBO','TRUMP','PENGU','HPOS','SONIC','OBAMA','HARRY','POTTER','WOJAK','LADYS','COQ',
+    'SLERF','NEIRO','GOAT','PNUT','FART','MUMU','PONKE','GIGA','TOSHI','MYRO','KISHU','AKITA','SAMO','HOGE',
+    'FUN','WIN','BET','DICE','CASINO','ROLL','RLB','POKER','LOTTO','SPIN','SLOT','CHZ','SANTOS','LAZIO','PORTO',
+    'BAR','PSG','JUV','ACM','ASR','OG','GAMBL','AAVE','COMP','MKR','CRV','LQTY','RDNT','ALPACA','XVS','VENUS',
+    'SNX','DYDX','GMX','PERP','LEND','CREAM','YFI','SUSHI','UNI','CAKE','BAL','KAVA','JST','SUN','SPELL','TRU',
+    'ENA','ETHFI','MORPHO','LOAN','INTEREST','BORROW'
+)
 
 def is_clean(symbol):
     base, _ = symbol.split('/')
     base = base.upper()
-    if any(t in symbol for t in BAD_TAGS) or base in BAD_COINS:
+    if any(t in symbol for t in BAD_TAGS):
         return False
-    if any(k in base for k in ('DOGE','SHIB','PEPE','INU','MEME','BET','CASINO','DICE','LEND','LOAN')):
+    if any(k in base for k in BAD_KEYWORDS):
         return False
     try:
         m = exchange.market(symbol)
-        dt = m.get('info', {}).get('delisting_time') or m.get('info', {}).get('delist_time')
+        info = m.get('info', {})
+        # فحص الاسم الكامل للعملة وتصنيفها داخل بيانات Gate.io
+        full_text = f"{info.get('name', '')} {info.get('base_name', '')} {info.get('tags', '')} {info.get('category', '')}".upper()
+        if any(k in full_text for k in BAD_KEYWORDS):
+            return False
+        dt = info.get('delisting_time') or info.get('delist_time')
         if dt:
             ts = float(dt) / (1000.0 if float(dt) > 1e12 else 1.0)
             if (ts - time.time()) / 3600.0 <= 120:
@@ -92,7 +101,7 @@ def buy_now(symbol, price, is_crash):
     return False
 
 def run():
-    print("Micro-Cap Shock (100$ Liq / 50K Vol) & Crash Radar Started...", flush=True)
+    print("Deep-Filtered Radar Started (Blocks Hidden Meme/Gambling/Riba)...", flush=True)
     exchange.load_markets()
     lows, prev, reload_t = {}, {}, time.time()
     while True:
@@ -131,4 +140,4 @@ def run():
 
 if __name__ == '__main__':
     run()
-        
+            
