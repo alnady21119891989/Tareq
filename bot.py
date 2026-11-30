@@ -1,6 +1,7 @@
 import time
 import urllib.request
 import json
+from collections import deque
 import ccxt
 
 API_KEY = '93112ba916eec98ca77830cd67b3b744'
@@ -34,8 +35,8 @@ def load_all_memes():
             for coin in data:
                 MEME_SET.add(coin['symbol'].upper())
         print(f"Loaded {len(MEME_SET)} meme coins into blocklist!", flush=True)
-    except Exception as e:
-        print(f"Meme list fallback active: {e}", flush=True)
+    except Exception:
+        print("Using built-in & Gate.io deep meme filter.", flush=True)
 
 def is_clean(symbol):
     base, _ = symbol.split('/')
@@ -66,13 +67,14 @@ def check_active_surge(symbol):
             return False
         bid, _ = next(iter(ob['bids']))
         ask, _ = next(iter(ob['asks']))
-        if ((ask - bid) / bid) * 100 > 4.0 or sum(p * q for p, q in ob['bids']) < 150:
+        if ((ask - bid) / bid) * 100 > 4.0 or sum(p * q for p, q in ob['bids']) < 120:
             return False
         
-        tr = exchange.fetch_trades(symbol, limit=20)
+        tr = exchange.fetch_trades(symbol, limit=25)
         now_ms = time.time() * 1000
-        recent_buys = sum(t['cost'] for t in tr if t['side'] == 'buy' and (now_ms - t['timestamp']) <= 120000)
-        recent_sells = sum(t['cost'] for t in tr if t['side'] == 'sell' and (now_ms - t['timestamp']) <= 120000)
+        # فحص الصفقات المنفذة في آخر 5 دقائق (300,000 مللي ثانية) لالتقاط الصعود المتدرج والسريع
+        recent_buys = sum(t['cost'] for t in tr if t['side'] == 'buy' and (now_ms - t['timestamp']) <= 300000)
+        recent_sells = sum(t['cost'] for t in tr if t['side'] == 'sell' and (now_ms - t['timestamp']) <= 300000)
         return recent_buys >= 150 and recent_buys > recent_sells
     except Exception:
         return False
@@ -102,7 +104,6 @@ def manage(symbol, entry, amt):
             drop = ((high - curr) / high) * 100
             print(f"[{symbol}] Price:{curr} | AvgEntry:{entry} | PnL:{pnl:.2f}% | DCA:{dca_done}", flush=True)
 
-            # 1. التعزيز مرة واحدة إذا هبط السعر بأكثر من 10%
             if not dca_done and pnl <= -10.0:
                 print(f"Drop > 10% ({pnl:.2f}%)! Executing DCA buy...", flush=True)
                 dca_price, dca_amt = place_limit_buy(symbol, curr)
@@ -114,13 +115,11 @@ def manage(symbol, entry, amt):
                     dca_done = True
                     print(f"DCA Success! New AvgEntry:{entry} | Target now: +10% full exit", flush=True)
 
-            # 2. إذا تم التعزيز: بيع كامل الكميات (100%) فور الوصول لربح +10%
             if dca_done and pnl >= 10.0:
                 exchange.create_market_sell_order(symbol, amt)
-                print(f"DCA Recovery Target +10% Hit ({pnl:.2f}%)! Sold 100% of Qty!", flush=True)
+                print(f"DCA Recovery Target +10% Hit ({pnl:.2f}%)! Sold 100%!", flush=True)
                 break
 
-            # 3. إذا لم يتم التعزيز (صعود مباشر): البيع بالوقف المتحرك العالي بعد +50% وهبوط 15% من القمة
             if not dca_done and pnl >= 50.0 and drop >= 15.0:
                 exchange.create_market_sell_order(symbol, amt)
                 print(f"Moonshot Trailing Stop Hit at +{pnl:.2f}% (High:{high})! Sold 100%!", flush=True)
@@ -132,10 +131,10 @@ def manage(symbol, entry, amt):
             time.sleep(3)
 
 def run():
-    print("Smart Volume-Surge + DCA (+10% Exit) + Moonshot Radar Starting...", flush=True)
+    print("5-Min Trend & Volume-Surge + DCA Radar Starting...", flush=True)
     load_all_memes()
     exchange.load_markets()
-    lows, prev_p, prev_v, reload_t = {}, {}, {}, time.time()
+    lows, history, reload_t = {}, {}, time.time()
     while True:
         try:
             if time.time() - reload_t > 900:
@@ -148,6 +147,7 @@ def run():
                 if not p or vol is None:
                     continue
                 
+                # 1. صيد الانهيارات (-70% إلى -99%)
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if sym not in lows or p < lows[sym]:
                         lows[sym] = p
@@ -157,23 +157,27 @@ def run():
                         avg_p, filled = place_limit_buy(sym, p)
                         if filled > 0:
                             manage(sym, avg_p, filled)
-                            lows.clear(); prev_p.clear(); prev_v.clear(); break
+                            lows.clear(); history.clear(); break
                 else:
                     lows.pop(sym, None)
 
+                # 2. رصد الصعود المتدرج أو السريع خلال 5 دقائق في العملات (< 50,000$)
                 if vol <= 50000:
-                    if sym not in prev_p:
-                        prev_p[sym] = p; prev_v[sym] = vol; continue
-                    pump = ((p - prev_p[sym]) / prev_p[sym]) * 100
-                    vol_jump = vol - prev_v[sym]
-                    prev_p[sym] = p; prev_v[sym] = vol
+                    if sym not in history:
+                        history[sym] = deque(maxlen=30) # ذاكرة 30 فحص (~5 دقائق)
+                    history[sym].append((p, vol))
                     
-                    if 6.0 <= pump <= 22.0 and vol_jump >= 200 and check_active_surge(sym):
-                        print(f"Volume Surge in {sym}! Price:+{pump:.1f}% | NewVol:+{vol_jump:.0f}$", flush=True)
+                    old_p, old_vol = history[sym]
+                    pump_5m = ((p - old_p) / old_p) * 100
+                    vol_jump_5m = vol - old_vol
+                    
+                    # صعود +7% إلى +22% خلال آخر 5 دقائق مع دخول 250$ سيولة إضافية على الأقل
+                    if 7.0 <= pump_5m <= 22.0 and vol_jump_5m >= 250 and check_active_surge(sym):
+                        print(f"5m Trend Surge in {sym}! Price:+{pump_5m:.1f}% | 5mVol:+{vol_jump_5m:.0f}$", flush=True)
                         avg_p, filled = place_limit_buy(sym, p)
                         if filled > 0:
                             manage(sym, avg_p, filled)
-                            lows.clear(); prev_p.clear(); prev_v.clear(); break
+                            lows.clear(); history.clear(); break
             time.sleep(10)
         except Exception as e:
             print(f"Net err: {e}", flush=True)
