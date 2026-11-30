@@ -24,16 +24,13 @@ MIN_REAL_TRADES_USDT = 150      # أقل سيولة شراء حقيقية منف
 MIN_BUY_WALL_USDT = 100         # أقل سيولة طلبات شراء جاهزة في الدفتر (100$)
 SAFE_HOURS_BEFORE_DELIST = 120  # منع الشراء إذا تبقى أقل من 5 أيام (120 ساعة) على الحذف
 
-# إعدادات جني الأرباح:
 CRASH_FULL_SELL_PROFIT = 50.0   # العملات المنهارة بقوة: بيع كامل الكمية (100%) عند +50%
 FIRST_TARGET_PROFIT = 50.0      # العملات العادية: بيع نصف الكمية عند +50%
 SECOND_TARGET_MIN = 100.0       # العملات العادية: ملاحقة القمم فوق +100%
 TRAILING_DROP_SECOND = 15.0     # بيع النصف الثاني عند ارتداد 15% من القمة
 
-# 1. قائمة استبعاد عملات الرافعة المالية
 LEVERAGED_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/')
 
-# 2. قائمة استبعاد عملات الميم (Meme Coins)
 MEME_KEYWORDS = (
     'DOGE', 'SHIB', 'PEPE', 'FLOKI', 'BONK', 'WIF', 'MEME', 'BABY', 'INU',
     'ELON', 'KISHU', 'AKITA', 'SAMO', 'HOGE', 'PIG', 'CAT', 'FROG', 'MOG',
@@ -42,14 +39,12 @@ MEME_KEYWORDS = (
     'FART', 'TRUMP', 'MELANIA', 'PENGU', 'SPX', 'GIGA', 'PONKE', 'MUMU'
 )
 
-# 3. قائمة استبعاد عملات المراهنات والقمار (Gambling & Betting)
 GAMBLING_COINS = {
     'FUN', 'WIN', 'BET', 'DICE', 'CASINO', 'ROLL', 'RLB', 'WGR', 'POKER',
     'LOTTO', 'SPIN', 'SLOT', 'BETS', 'BXB', 'DBET', 'EDG', 'VEE', 'SOC',
     'CHZ', 'SANTOS', 'LAZIO', 'PORTO', 'BAR', 'PSG', 'JUV', 'ACM', 'ASR', 'OG'
 }
 
-# 4. قائمة استبعاد عملات الإقراض الربوي والمشتقات (Lending & Interest DeFi)
 RIBA_LENDING_COINS = {
     'AAVE', 'COMP', 'MKR', 'CRV', 'LQTY', 'RDNT', 'ALPACA', 'XVS', 'VENUS',
     'SNX', 'DYDX', 'GMX', 'PERP', 'LEND', 'CREAM', 'YFI', 'SUSHI', 'UNI',
@@ -58,7 +53,6 @@ RIBA_LENDING_COINS = {
 }
 
 def is_excluded_coin(symbol):
-    """يفحص العملة ويستبعد الرافعة والميم والقمار والربا"""
     base_coin = symbol.split('/')[0].upper()
     if any(tag in symbol for tag in LEVERAGED_TAGS):
         return True
@@ -213,3 +207,10 @@ def start_bot():
                                 avg_price = order_status.get('average') or limit_price
                                 manage_position(symbol, avg_price, filled, is_crash_coin=True)
                                 lowest_recorded.clear()
+                                break
+                            else:
+                                print("⏳ السعر طار بسرعة، إلغاء الأمر للسلامة.", flush=True)
+                                exchange.cancel_order(order['id'], symbol)
+                else:
+                    if symbol in lowest_recorded:
+_recorded.clear()
