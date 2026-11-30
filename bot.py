@@ -44,7 +44,7 @@ def check_liq(symbol):
         tr = exchange.fetch_trades(symbol, limit=20)
         buys = sum(t['cost'] for t in tr if t['side'] == 'buy')
         sells = sum(t['cost'] for t in tr if t['side'] == 'sell')
-        return buys >= 150 and buys > sells
+        return buys >= 100 and buys > sells
     except Exception:
         return False
 
@@ -92,7 +92,7 @@ def buy_now(symbol, price, is_crash):
     return False
 
 def run():
-    print("Dual Radar Started (Compact & Complete)...", flush=True)
+    print("Micro-Cap Shock (100$ Liq / 50K Vol) & Crash Radar Started...", flush=True)
     exchange.load_markets()
     lows, prev, reload_t = {}, {}, time.time()
     while True:
@@ -116,12 +116,12 @@ def run():
                             lows.clear(); prev.clear(); break
                 else:
                     lows.pop(sym, None)
-                if vol is not None and vol <= 5000:
+                if vol is not None and vol <= 50000:
                     if sym not in prev:
                         prev[sym] = p; continue
                     pump = ((p - prev[sym]) / prev[sym]) * 100
                     prev[sym] = p
-                    if 6.0 <= pump <= 18.0 and check_liq(sym):
+                    if 6.0 <= pump <= 22.0 and check_liq(sym):
                         if buy_now(sym, p, False):
                             lows.clear(); prev.clear(); break
             time.sleep(10)
@@ -131,4 +131,4 @@ def run():
 
 if __name__ == '__main__':
     run()
-                
+        
