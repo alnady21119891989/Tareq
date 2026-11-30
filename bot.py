@@ -78,23 +78,26 @@ def check_active_surge(symbol):
     except Exception:
         return False
 
-def place_limit_buy(symbol, price):
+def place_limit_buy(symbol, price, usdt_amount):
     lim = price * 1.02
-    order = exchange.create_limit_buy_order(symbol, TRADE_USDT / lim, lim)
+    order = exchange.create_limit_buy_order(symbol, usdt_amount / lim, lim)
     time.sleep(3)
     st = exchange.fetch_order(order['id'], symbol)
     filled = st.get('filled', 0)
     if filled > 0:
         if st['status'] == 'open':
             exchange.cancel_order(order['id'], symbol)
-        return st.get('average') or lim, filled
+        avg = st.get('average') or lim
+        return avg, filled, filled * avg
     exchange.cancel_order(order['id'], symbol)
-    return None, 0
+    return None, 0, 0
 
-def manage(symbol, entry, amt):
+def manage(symbol, entry, amt, spent):
     high = entry
+    rem_initial = max(0.0, TRADE_USDT - spent) # المبلغ المتبقي من الـ 12.2$ الأولى (مثل 7$)
     dca_done = False
-    print(f"Bought {symbol} at {entry} | Qty:{amt}", flush=True)
+    print(f"Bought {symbol} at {entry} | Spent:{spent:.2f}$ | RemInitial:{rem_initial:.2f}$", flush=True)
+    
     while True:
         try:
             curr = exchange.fetch_ticker(symbol)['last']
@@ -103,25 +106,41 @@ def manage(symbol, entry, amt):
             drop = ((high - curr) / high) * 100
             print(f"[{symbol}] Price:{curr} | AvgEntry:{entry} | PnL:{pnl:.2f}% | DCA:{dca_done}", flush=True)
 
+            # 1. إذا بقي مبلغ من الدفعة الأولى (مثلاً 7$) وهبط السعر -2% تحت نقطة الشراء: إكمال الدفعة الأولى بسعر أرخص
+            if rem_initial >= 2.0 and pnl <= -2.0:
+                print(f"Minor dip -2%! Buying remaining {rem_initial:.2f}$ at cheaper price...", flush=True)
+                t_p, t_amt, t_spent = place_limit_buy(symbol, curr, rem_initial)
+                if t_amt > 0:
+                    total_cost = (entry * amt) + t_spent
+                    amt += t_amt
+                    entry = total_cost / amt
+                    high = max(entry, curr)
+                    rem_initial = 0.0
+                    print(f"Initial order completed! New AvgEntry:{entry}", flush=True)
+
+            # 2. التعزيز الكامل (12.2$) إذا هبط السعر بأكثر من -10%
             if not dca_done and pnl <= -10.0:
-                print(f"Drop > 10% ({pnl:.2f}%)! Executing DCA buy...", flush=True)
-                dca_price, dca_amt = place_limit_buy(symbol, curr)
+                print(f"Drop > 10% ({pnl:.2f}%)! Executing full DCA buy...", flush=True)
+                dca_p, dca_amt, dca_spent = place_limit_buy(symbol, curr, TRADE_USDT)
                 if dca_amt > 0:
-                    total_cost = (entry * amt) + (dca_price * dca_amt)
+                    total_cost = (entry * amt) + dca_spent
                     amt += dca_amt
                     entry = total_cost / amt
                     high = max(entry, curr)
                     dca_done = True
-                    print(f"DCA Success! New AvgEntry:{entry} | Target now: +10% full exit", flush=True)
+                    rem_initial = 0.0
+                    print(f"DCA Success! New AvgEntry:{entry} | Target now: +12% full exit", flush=True)
 
-            if dca_done and pnl >= 10.0:
+            # 3. إذا تم التعزيز: بيع كامل الكميات (100%) فور الوصول لربح +12%
+            if dca_done and pnl >= 12.0:
                 exchange.create_market_sell_order(symbol, amt)
-                print(f"DCA Recovery Target +10% Hit ({pnl:.2f}%)! Sold 100%!", flush=True)
+                print(f"DCA Recovery Target +12% Hit ({pnl:.2f}%)! Sold 100%!", flush=True)
                 break
 
-            if not dca_done and pnl >= 50.0 and drop >= 15.0:
+            # 4. إذا لم يتم التعزيز: تفعيل الوقف المتحرك بدءاً من +25% والبيع عند ارتداد 8% من القمة
+            if not dca_done and pnl >= 25.0 and drop >= 8.0:
                 exchange.create_market_sell_order(symbol, amt)
-                print(f"Moonshot Trailing Stop Hit at +{pnl:.2f}% (High:{high})! Sold 100%!", flush=True)
+                print(f"Trailing Stop Hit at +{pnl:.2f}% (High:{high})! Sold 100%!", flush=True)
                 break
 
             time.sleep(3)
@@ -130,7 +149,7 @@ def manage(symbol, entry, amt):
             time.sleep(3)
 
 def run():
-    print("5-Min Trend & Volume-Surge + DCA Radar Starting...", flush=True)
+    print("Smart Staggered-Fill (-2%) + DCA (-10%/+12%) + Trailing (+25%/8%) Starting...", flush=True)
     load_all_memes()
     exchange.load_markets()
     lows, history, reload_t = {}, {}, time.time()
@@ -152,9 +171,9 @@ def run():
                         print(f"Crash: {sym} ({chg:.1f}%) Low:{p}", flush=True)
                         continue
                     if ((p - lows[sym]) / lows[sym]) * 100 >= 6.0 and check_active_surge(sym):
-                        avg_p, filled = place_limit_buy(sym, p)
+                        avg_p, filled, spent = place_limit_buy(sym, p, TRADE_USDT)
                         if filled > 0:
-                            manage(sym, avg_p, filled)
+                            manage(sym, avg_p, filled, spent)
                             lows.clear(); history.clear(); break
                 else:
                     lows.pop(sym, None)
@@ -170,9 +189,9 @@ def run():
                     
                     if 7.0 <= pump_5m <= 22.0 and vol_jump_5m >= 250 and check_active_surge(sym):
                         print(f"5m Trend Surge in {sym}! Price:+{pump_5m:.1f}% | 5mVol:+{vol_jump_5m:.0f}$", flush=True)
-                        avg_p, filled = place_limit_buy(sym, p)
+                        avg_p, filled, spent = place_limit_buy(sym, p, TRADE_USDT)
                         if filled > 0:
-                            manage(sym, avg_p, filled)
+                            manage(sym, avg_p, filled, spent)
                             lows.clear(); history.clear(); break
             time.sleep(10)
         except Exception as e:
@@ -181,4 +200,3 @@ def run():
 
 if __name__ == '__main__':
     run()
-                        
