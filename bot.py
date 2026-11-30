@@ -13,16 +13,23 @@ exchange = ccxt.gate({
     'options': {'defaultType': 'spot'}
 })
 
+# ================= الإعدادات العامة =================
 TRADE_AMOUNT_USDT = 12.2
-MIN_24H_CRASH = -70.0
-MAX_24H_CRASH = -99.0
-BOUNCE_CONFIRM_PERCENT = 6.0
+SAFE_HOURS_BEFORE_DELIST = 120
 MAX_SLIPPAGE_BUY = 1.02
 MIN_REAL_TRADES_USDT = 150
 MIN_BUY_WALL_USDT = 100
-SAFE_HOURS_BEFORE_DELIST = 120
 
+# 1. إعدادات الجبهة الأولى: صيد الانهيارات (-70% إلى -99%)
+MIN_24H_CRASH = -70.0
+MAX_24H_CRASH = -99.0
+BOUNCE_CONFIRM_PERCENT = 6.0
 CRASH_FULL_SELL_PROFIT = 50.0
+
+# 2. إعدادات الجبهة الثانية: صيد السيولة المفاجئة في العملات ضعيفة السيولة (< 5000$ وتشمل < 1000$)
+MAX_LOW_CAP_VOLUME = 5000
+MIN_SUDDEN_PUMP = 6.0
+MAX_SUDDEN_PUMP = 18.0
 FIRST_TARGET_PROFIT = 50.0
 SECOND_TARGET_MIN = 100.0
 TRAILING_DROP_SECOND = 15.0
@@ -67,7 +74,7 @@ class KeepAliveHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"Filtered Clean Crash Hunter Bot 24/7!")
+        self.wfile.write(b"Dual Strategy Bot 24/7 Active!")
 
 def run_web_server():
     server = HTTPServer(('0.0.0.0', 10000), KeepAliveHandler)
@@ -111,11 +118,31 @@ def check_real_liquidity(symbol):
     except Exception:
         return False
 
+def execute_buy(symbol, price, is_crash_coin):
+    limit_price = price * MAX_SLIPPAGE_BUY
+    amount_to_buy = TRADE_AMOUNT_USDT / limit_price
+    print(f"Liquidity confirmed! Buying {symbol} at {limit_price}...", flush=True)
+    order = exchange.create_limit_buy_order(symbol, amount_to_buy, limit_price)
+    time.sleep(3)
+    order_status = exchange.fetch_order(order['id'], symbol)
+    filled = order_status.get('filled', 0)
+    if filled > 0:
+        if order_status['status'] == 'open':
+            exchange.cancel_order(order['id'], symbol)
+        avg_price = order_status.get('average') or limit_price
+        manage_position(symbol, avg_price, filled, is_crash_coin=is_crash_coin)
+        return True
+    else:
+        print("Price moved away, order cancelled.", flush=True)
+        exchange.cancel_order(order['id'], symbol)
+        return False
+
 def manage_position(symbol, entry_price, total_amount, is_crash_coin=True):
     highest_price = entry_price
     half_sold = False
     remaining_amount = total_amount
-    print(f"Target acquired: {symbol} at {entry_price}", flush=True)
+    mode = "CRASH (Sell 100% at +50%)" if is_crash_coin else "LOW-CAP PUMP (50% at +50%, rest > +100%)"
+    print(f"Position active: {symbol} at {entry_price} | Mode: {mode}", flush=True)
     
     while True:
         try:
@@ -130,18 +157,20 @@ def manage_position(symbol, entry_price, total_amount, is_crash_coin=True):
             
             if is_crash_coin:
                 if pnl_percent >= CRASH_FULL_SELL_PROFIT:
-                    print("Profit +50% hit! Selling 100%...", flush=True)
+                    print("Crash target +50% hit! Selling 100%...", flush=True)
                     exchange.create_market_sell_order(symbol, remaining_amount)
                     break
             else:
                 if not half_sold and pnl_percent >= FIRST_TARGET_PROFIT:
                     half_amount = remaining_amount / 2.0
+                    print("First target +50% hit! Selling 50%...", flush=True)
                     exchange.create_market_sell_order(symbol, half_amount)
                     remaining_amount -= half_amount
                     half_sold = True
                     time.sleep(2)
 
                 if half_sold and pnl_percent >= SECOND_TARGET_MIN and drop_from_high >= TRAILING_DROP_SECOND:
+                    print(f"Moonshot trailing stop hit from {highest_price}! Selling remaining 50%...", flush=True)
                     exchange.create_market_sell_order(symbol, remaining_amount)
                     break
                 
@@ -151,9 +180,10 @@ def manage_position(symbol, entry_price, total_amount, is_crash_coin=True):
             time.sleep(3)
 
 def start_bot():
-    print("Radar started: Scanning crashes (No Meme/Gambling/Riba)...", flush=True)
+    print("Dual Radar Started: Hunting Crashes (-70%+) AND Low-Cap Sudden Liquidity (<5000$)...", flush=True)
     exchange.load_markets()
     lowest_recorded = {}
+    initial_prices = {}
     last_market_reload = time.time()
 
     while True:
@@ -169,11 +199,13 @@ def start_bot():
                 
                 last_price = data.get('last')
                 daily_change = data.get('percentage')
+                quote_vol = data.get('quoteVolume')
                 
-                if not last_price or daily_change is None:
+                if not last_price:
                     continue
 
-                if MAX_24H_CRASH <= daily_change <= MIN_24H_CRASH:
+                # الجبهة 1: فحص الانهيارات العنيفة (-70% إلى -99%)
+                if daily_change is not None and MAX_24H_CRASH <= daily_change <= MIN_24H_CRASH:
                     if not is_safe_to_enter_delisting(symbol):
                         continue
 
@@ -183,36 +215,26 @@ def start_bot():
                         continue
 
                     bounce_percent = ((last_price - lowest_recorded[symbol]) / lowest_recorded[symbol]) * 100
-
                     if bounce_percent >= BOUNCE_CONFIRM_PERCENT:
-                        print(f"Bounce in {symbol} (+{bounce_percent:.2f}%)! Checking liquidity...", flush=True)
+                        print(f"Crash bounce in {symbol} (+{bounce_percent:.2f}%)! Checking liquidity...", flush=True)
                         if check_real_liquidity(symbol):
-                            limit_price = last_price * MAX_SLIPPAGE_BUY
-                            amount_to_buy = TRADE_AMOUNT_USDT / limit_price
-                            print(f"Liquidity confirmed! Buying {symbol} at {limit_price}...", flush=True)
-                            order = exchange.create_limit_buy_order(symbol, amount_to_buy, limit_price)
-                            time.sleep(3)
-                            order_status = exchange.fetch_order(order['id'], symbol)
-                            filled = order_status.get('filled', 0)
-                            if filled > 0:
-                                if order_status['status'] == 'open':
-                                    exchange.cancel_order(order['id'], symbol)
-                                avg_price = order_status.get('average') or limit_price
-                                manage_position(symbol, avg_price, filled, is_crash_coin=True)
+                            if execute_buy(symbol, last_price, is_crash_coin=True):
                                 lowest_recorded.clear()
+                                initial_prices.clear()
                                 break
-                            else:
-                                print("Price moved away, order cancelled.", flush=True)
-                                exchange.cancel_order(order['id'], symbol)
                 else:
                     if symbol in lowest_recorded:
                         del lowest_recorded[symbol]
 
-            time.sleep(10)
-        except Exception as e:
-            print(f"Connection error: {e}", flush=True)
-            time.sleep(5)
+                # الجبهة 2: فحص دخول السيولة المفاجئة في العملات ضعيفة السيولة (< 5000$ وتشمل < 1000$)
+                if quote_vol is not None and quote_vol <= MAX_LOW_CAP_VOLUME:
+                    if not is_safe_to_enter_delisting(symbol):
+                        continue
 
-if __name__ == '__main__':
-    threading.Thread(target=run_web_server, daemon=True).start()
-    start_bot()
+                    if symbol not in initial_prices:
+                        initial_prices[symbol] = last_price
+                        continue
+
+                    quick_pump = ((last_price - initial_prices[symbol]) / initial_prices[symbol]) * 100
+                    initial_prices[symbol] = last_price
+
