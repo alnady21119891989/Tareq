@@ -87,8 +87,9 @@ def place_limit_buy(symbol, price, usdt_amount):
     exchange.cancel_order(order['id'], symbol)
     return None, 0, 0
 
-def detect_existing_trade():
-    """يكتشف أي صفقة مفتوحة في المحفظة ويعيد بياناتها للمتابعة دون حجب الرادار"""
+def detect_all_existing_trades():
+    """يكتشف جميع الصفقات المفتوحة في المحفظة ويكمل إدارتها بالتوازي"""
+    positions = {}
     try:
         bal = exchange.fetch_balance()
         for coin, info in bal.get('total', {}).items():
@@ -106,20 +107,20 @@ def detect_existing_trade():
                     tot_qty = sum(t['amount'] for t in buy_trades[-2:])
                     avg_entry = (tot_cost / tot_qty) if tot_qty > 0 else curr_p
                     already_dca = tot_cost > 16.0
-                    print(f"Active Trade Detected: {sym} | Avg:{avg_entry} | DCA:{already_dca}", flush=True)
-                    return {
-                        'symbol': sym, 'entry': avg_entry, 'amt': info,
+                    positions[sym] = {
+                        'entry': avg_entry, 'amt': info,
                         'rem_initial': 0.0, 'dca_done': already_dca
                     }
+                    print(f"Resumed Trade #{len(positions)}: {sym} | Avg:{avg_entry} | DCA:{already_dca}", flush=True)
     except Exception as e:
-        print(f"Wallet check note: {e}", flush=True)
-    return None
+        print(f"Wallet scan note: {e}", flush=True)
+    return positions
 
 def run():
-    print("Live Radar + Auto-Trader Starting (Prints ALL Signals Even When Balance Busy)...", flush=True)
+    print("Unlimited Balance-Based Multi-Trade Radar + Live Signals Starting...", flush=True)
     load_all_memes()
     exchange.load_markets()
-    active_pos = detect_existing_trade()
+    active_positions = detect_all_existing_trades()
     lows, history, alerted, reload_t = {}, {}, {}, time.time()
 
     while True:
@@ -127,34 +128,37 @@ def run():
             if time.time() - reload_t > 900:
                 exchange.load_markets(True); reload_t = time.time()
 
-            # 1. إدارة الصفقة المفتوحة (إن وُجدت) بالتوازي مع الرادار
-            if active_pos:
-                sym_p = active_pos['symbol']
+            # 1. إدارة جميع الصفقات المفتوحة بالتوازي
+            for sym_p in list(active_positions.keys()):
+                pos = active_positions[sym_p]
                 curr_p = exchange.fetch_ticker(sym_p)['last']
-                pnl = ((curr_p - active_pos['entry']) / active_pos['entry']) * 100
-                target = 15.0 if active_pos['dca_done'] else 10.0
-                print(f"[ACTIVE: {sym_p}] Price:{curr_p} | Avg:{active_pos['entry']} | PnL:{pnl:.2f}% | Target:+{target}%", flush=True)
+                pnl = ((curr_p - pos['entry']) / pos['entry']) * 100
+                target = 15.0 if pos['dca_done'] else 10.0
+                print(f"[ACTIVE {sym_p}] Price:{curr_p} | Avg:{pos['entry']} | PnL:{pnl:.2f}% | Target:+{target}%", flush=True)
 
-                if active_pos['rem_initial'] >= 2.0 and pnl <= -2.0:
-                    _, t_amt, t_spent = place_limit_buy(sym_p, curr_p, active_pos['rem_initial'])
+                if pos['rem_initial'] >= 2.0 and pnl <= -2.0:
+                    _, t_amt, t_spent = place_limit_buy(sym_p, curr_p, pos['rem_initial'])
                     if t_amt > 0:
-                        active_pos['entry'] = ((active_pos['entry'] * active_pos['amt']) + t_spent) / (active_pos['amt'] + t_amt)
-                        active_pos['amt'] += t_amt; active_pos['rem_initial'] = 0.0
+                        pos['entry'] = ((pos['entry'] * pos['amt']) + t_spent) / (pos['amt'] + t_amt)
+                        pos['amt'] += t_amt; pos['rem_initial'] = 0.0
 
-                if not active_pos['dca_done'] and pnl <= -10.0:
-                    _, dca_amt, dca_spent = place_limit_buy(sym_p, curr_p, TRADE_USDT)
-                    if dca_amt > 0:
-                        active_pos['entry'] = ((active_pos['entry'] * active_pos['amt']) + dca_spent) / (active_pos['amt'] + dca_amt)
-                        active_pos['amt'] += dca_amt; active_pos['dca_done'] = True; active_pos['rem_initial'] = 0.0
+                if not pos['dca_done'] and pnl <= -10.0:
+                    free_u = exchange.fetch_balance().get('USDT', {}).get('free', 0)
+                    if free_u >= TRADE_USDT:
+                        _, dca_amt, dca_spent = place_limit_buy(sym_p, curr_p, TRADE_USDT)
+                        if dca_amt > 0:
+                            pos['entry'] = ((pos['entry'] * pos['amt']) + dca_spent) / (pos['amt'] + dca_amt)
+                            pos['amt'] += dca_amt; pos['dca_done'] = True; pos['rem_initial'] = 0.0
+                            print(f"DCA Executed for {sym_p}! New Avg:{pos['entry']}", flush=True)
 
                 if pnl >= target:
-                    exchange.create_market_sell_order(sym_p, active_pos['amt'])
+                    exchange.create_market_sell_order(sym_p, pos['amt'])
                     print(f"SOLD 100% of {sym_p} at +{pnl:.2f}%!", flush=True)
-                    active_pos = None
+                    del active_positions[sym_p]
 
-            # 2. فحص السوق وطباعة كل الفرص المكتشفة (حتى لو كان الرصيد مشغولاً)
+            # 2. فحص السوق وفتح صفقات جديدة طالما الرصيد يسمح (مع حجز احتياطي التعزيز)
             for sym, d in exchange.fetch_tickers().items():
-                if not sym.endswith('/USDT') or not is_clean(sym):
+                if not sym.endswith('/USDT') or sym in active_positions or not is_clean(sym):
                     continue
                 p, chg, vol = d.get('last'), d.get('percentage'), d.get('quoteVolume')
                 if not p or vol is None:
@@ -166,7 +170,7 @@ def run():
                         lows[sym] = p; continue
                     bounce = ((p - lows[sym]) / lows[sym]) * 100
                     if bounce >= 6.0 and check_active_surge(sym):
-                        signal_reason = f"CRASH BOUNCE (+{bounce:.1f}% from low)"
+                        signal_reason = f"CRASH BOUNCE (+{bounce:.1f}%)"
                 else:
                     lows.pop(sym, None)
 
@@ -179,23 +183,20 @@ def run():
                     if 5.0 <= pump_5m <= 11.0 and (vol - old_vol) >= 250 and check_active_surge(sym):
                         signal_reason = f"5M EARLY SURGE (+{pump_5m:.1f}% | Vol:{vol:.0f}$)"
 
-                # عند اكتشاف فرصة: طباعتها فوراً وشراؤها إذا كان الرصيد متاحاً
                 if signal_reason and (time.time() - alerted.get(sym, 0)) > 600:
                     alerted[sym] = time.time()
-                    if active_pos is None:
-                        free_usdt = exchange.fetch_balance().get('USDT', {}).get('free', 0)
-                        if free_usdt >= TRADE_USDT:
-                            print(f"🚀 [BUY SIGNAL] {sym} @ {p} | {signal_reason} -> EXECUTING BUY!", flush=True)
-                            avg_p, filled, spent = place_limit_buy(sym, p, TRADE_USDT)
-                            if filled > 0:
-                                active_pos = {
-                                    'symbol': sym, 'entry': avg_p, 'amt': filled,
-                                    'rem_initial': max(0.0, TRADE_USDT - spent), 'dca_done': False
-                                }
-                        else:
-                            print(f"👀 [WATCH SIGNAL] {sym} @ {p} | {signal_reason} (No USDT balance)", flush=True)
+                    free_usdt = exchange.fetch_balance().get('USDT', {}).get('free', 0)
+                    needed_dca_reserve = sum(TRADE_USDT for x in active_positions.values() if not x['dca_done'])
+                    if free_usdt >= (TRADE_USDT + needed_dca_reserve):
+                        print(f"🚀 [BUY #{len(active_positions)+1}] {sym} @ {p} | {signal_reason}", flush=True)
+                        avg_p, filled, spent = place_limit_buy(sym, p, TRADE_USDT)
+                        if filled > 0:
+                            active_positions[sym] = {
+                                'entry': avg_p, 'amt': filled,
+                                'rem_initial': max(0.0, TRADE_USDT - spent), 'dca_done': False
+                            }
                     else:
-                        print(f"👀 [WATCH SIGNAL] {sym} @ {p} | {signal_reason} (Busy in {active_pos['symbol']})", flush=True)
+                        print(f"👀 [WATCH SIGNAL] {sym} @ {p} | {signal_reason} (Waiting for free USDT)", flush=True)
 
             time.sleep(10)
         except Exception as e:
@@ -204,3 +205,4 @@ def run():
 
 if __name__ == '__main__':
     run()
+    
