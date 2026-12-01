@@ -1,4 +1,5 @@
 import os, time, urllib.request, json
+from datetime import datetime, timezone, timedelta
 from collections import deque
 import ccxt
 
@@ -7,6 +8,9 @@ USDT_AMT, IGNORE = 12.2, {'USDT', 'GT', 'SNFT1'}
 BAD_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/')
 BAD_KW = ('DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','FUN','WIN','BET','DICE','CASINO','ROLL','POKER','LOTTO','CHZ','SANTOS','LAZIO','PORTO','BAR','PSG','JUV','AAVE','COMP','MKR','CRV','LQTY','RDNT','ALPACA','XVS','SNX','DYDX','GMX','PERP','LEND','YFI','SUSHI','UNI','CAKE','BAL','KAVA','JST','SUN','SPELL','TRU','ENA','ETHFI','MORPHO','LOAN','BORROW')
 MEMES = set(BAD_KW)
+
+def ts():
+    return datetime.now(timezone(timedelta(hours=3))).strftime('%H:%M:%S')
 
 def load_memes():
     try:
@@ -66,12 +70,12 @@ def resume():
                     if qty >= amt * 0.98: break
                 avg_c = (cost / qty) if qty > 0 else cp
                 pos[sym] = {'entry': avg_c, 'amt': amt, 'rem': 0.0, 'dca': cost > 16.0}
-                print(f"Resumed {sym} | TrueAvg:{avg_c:.7f} | Cost:{cost:.2f}$ | DCA:{pos[sym]['dca']}", flush=True)
+                print(f"[{ts()}] Resumed {sym} | TrueAvg:{avg_c:.7f} | Cost:{cost:.2f}$ | DCA:{pos[sym]['dca']}", flush=True)
     except Exception: pass
     return pos
 
 def run():
-    print("Bounce-Confirmed Pullback Radar Starting...", flush=True)
+    print(f"[{ts()}] Timestamped Bounce-Confirmed Radar Starting...", flush=True)
     load_memes(); ex.load_markets()
     pos = resume(); lows, hist, watch, alt, rt = {}, {}, {}, {}, time.time()
     while True:
@@ -80,15 +84,15 @@ def run():
             for s in list(pos.keys()):
                 x = pos[s]; cp = ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry'])/x['entry'])*100
                 tgt = 15.0 if x['dca'] else 10.0
-                print(f"[{s}] P:{cp} | Avg:{x['entry']:.7f} | PnL:{pnl:.2f}% | Tgt:+{tgt}%", flush=True)
+                print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | PnL:{pnl:.2f}% | Tgt:+{tgt}%", flush=True)
                 if x['rem'] >= 2.0 and pnl <= -2.0:
-                    _, ta, ts = buy_lim(s, cp, x['rem'])
-                    if ta > 0: x['entry'] = ((x['entry']*x['amt'])+ts)/(x['amt']+ta); x['amt']+=ta; x['rem']=0.0
+                    _, ta, ts_val = buy_lim(s, cp, x['rem'])
+                    if ta > 0: x['entry'] = ((x['entry']*x['amt'])+ts_val)/(x['amt']+ta); x['amt']+=ta; x['rem']=0.0
                 if not x['dca'] and pnl <= -10.0 and ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
                     _, da, ds = buy_lim(s, cp, USDT_AMT)
                     if da > 0: x['entry'] = ((x['entry']*x['amt'])+ds)/(x['amt']+da); x['amt']+=da; x['dca']=True; x['rem']=0.0
                 if pnl >= tgt:
-                    ex.create_market_sell_order(s, x['amt']); print(f"SOLD {s} +{pnl:.2f}%!", flush=True); del pos[s]
+                    ex.create_market_sell_order(s, x['amt']); print(f"[{ts()}] SOLD {s} +{pnl:.2f}%!", flush=True); del pos[s]
             for s, d in ex.fetch_tickers().items():
                 if not s.endswith('/USDT') or s in pos or not clean(s): continue
                 p, chg, vol = d.get('last'), d.get('percentage'), d.get('quoteVolume')
@@ -106,23 +110,22 @@ def run():
                         fu = ex.fetch_balance().get('USDT',{}).get('free',0)
                         res = sum(USDT_AMT for k in pos.values() if not k['dca'])
                         if fu >= USDT_AMT + res:
-                            print(f"[BOUNCE BUY] {s} @ {p} (Low:{pw['low']} -> +1% bounce)", flush=True)
+                            print(f"[{ts()}] [BOUNCE BUY] {s} @ {p} (Low:{pw['low']} -> +1% bounce)", flush=True)
                             ap, fl, sp = buy_lim(s, p, USDT_AMT)
                             if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False}
-                        else: print(f"[BOUNCE SIGNAL] {s} @ {p} (Low:{pw['low']}) - Busy", flush=True)
+                        else: print(f"[{ts()}] [BOUNCE SIGNAL] {s} @ {p} (Low:{pw['low']}) - Busy", flush=True)
                     continue
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if s not in lows or p < lows[s]: lows[s] = p; continue
                     if ((p-lows[s])/lows[s])*100 >= 6.0 and surge_ok(s) and time.time()-alt.get(s,0)>600:
-                        watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"[SURGE] {s} @ {p} -> Wait dip & bounce", flush=True)
+                        watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"[{ts()}] [SURGE] {s} @ {p} -> Wait dip & bounce", flush=True)
                 if vol <= 50000 and s not in watch:
                     hl = hist.setdefault(s, deque(maxlen=30)); hl.append((p, vol))
                     op, ov = next(iter(hl))
                     p5 = ((p-op)/op)*100
                     if 5.0 <= p5 <= 11.0 and (vol-ov) >= 250 and surge_ok(s) and time.time()-alt.get(s,0)>600:
-                        watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"[SURGE] {s} @ {p} (+{p5:.1f}%) -> Wait dip & bounce", flush=True)
+                        watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"[{ts()}] [SURGE] {s} @ {p} (+{p5:.1f}%) -> Wait dip & bounce", flush=True)
             time.sleep(10)
-        except Exception as e: print(f"Err: {e}", flush=True); time.sleep(5)
+        except Exception as e: print(f"[{ts()}] Err: {e}", flush=True); time.sleep(5)
 
 if __name__ == '__main__': run()
-                
