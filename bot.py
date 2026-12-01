@@ -128,7 +128,6 @@ def run():
             if time.time() - reload_t > 900:
                 exchange.load_markets(True); reload_t = time.time()
 
-            # 1. إدارة الصفقات المفتوحة
             for sym_p in list(active_positions.keys()):
                 pos = active_positions[sym_p]
                 curr_p = exchange.fetch_ticker(sym_p)['last']
@@ -156,7 +155,6 @@ def run():
                     print(f"SOLD 100% of {sym_p} at +{pnl:.2f}%!", flush=True)
                     del active_positions[sym_p]
 
-            # 2. مسح السوق: رصد الانطلاقة ثم انتظار التراجع (-2.5% إلى -5.5%) للشراء
             tickers = exchange.fetch_tickers()
             for sym, d in tickers.items():
                 if not sym.endswith('/USDT') or sym in active_positions or not is_clean(sym):
@@ -165,7 +163,6 @@ def run():
                 if not p or vol is None:
                     continue
 
-                # أ) فحص العملات الموضوعة في قائمة انتظار التراجع (Pullback Watchlist)
                 if sym in pullback_watch:
                     pw = pullback_watch[sym]
                     if time.time() - pw['time'] > 900:
@@ -176,7 +173,7 @@ def run():
                         continue
                     dip = ((pw['peak'] - p) / pw['peak']) * 100
                     if dip > 6.5:
-                        print(f"❌ [CANCELLED] {sym} dropped too deep (-{dip:.1f}%)", flush=True)
+                        print(f"[CANCELLED] {sym} dropped too deep (-{dip:.1f}%)", flush=True)
                         del pullback_watch[sym]
                         continue
                     if 2.5 <= dip <= 5.5:
@@ -185,7 +182,7 @@ def run():
                         free_usdt = exchange.fetch_balance().get('USDT', {}).get('free', 0)
                         needed_dca_reserve = sum(TRADE_USDT for x in active_positions.values() if not x['dca_done'])
                         if free_usdt >= (TRADE_USDT + needed_dca_reserve):
-                            print(f"🎯 [PULLBACK BUY] {sym} @ {p} (Dipped -{dip:.1f}% from peak {pw['peak']})", flush=True)
+                            print(f"[PULLBACK BUY] {sym} @ {p} (Dipped -{dip:.1f}% from peak {pw['peak']})", flush=True)
                             avg_p, filled, spent = place_limit_buy(sym, p, TRADE_USDT)
                             if filled > 0:
                                 active_positions[sym] = {
@@ -193,11 +190,15 @@ def run():
                                     'rem_initial': max(0.0, TRADE_USDT - spent), 'dca_done': False
                                 }
                         else:
-                            print(f"👀 [PULLBACK SIGNAL] {sym} @ {p} (-{dip:.1f}% dip from {pw['peak']}) - Waiting for USDT", flush=True)
+                            print(f"[PULLBACK SIGNAL] {sym} @ {p} (-{dip:.1f}% dip from {pw['peak']}) - Waiting for USDT", flush=True)
                         continue
 
-                # ب) رصد الانطلاقة الأولية ووضعها في قائمة انتظار التراجع (بدلاً من الشراء في القمة)
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if sym not in lows or p < lows[sym]:
                         lows[sym] = p; continue
                     bounce = ((p - lows[sym]) / lows[sym]) * 100
+                    if bounce >= 6.0 and check_active_surge(sym) and (time.time() - alerted.get(sym, 0)) > 600:
+                        pullback_watch[sym] = {'peak': p, 'time': time.time()}
+                        print(f"[SURGE DETECTED] {sym} @ {p} (+{bounce:.1f}% bounce) -> Waiting for -2.5% dip!", flush=True)
+                else:
+                    
