@@ -59,16 +59,19 @@ def resume():
             if c in IGNORE or amt <= 0 or f"{c}/USDT" not in ex.markets: continue
             sym = f"{c}/USDT"; cp = ex.fetch_ticker(sym)['last']
             if amt * cp >= 3.0:
-                bt = [t for t in ex.fetch_my_trades(sym, limit=10) if t['side']=='buy'][-2:]
-                if bt:
-                    cost = sum(t['cost'] for t in bt); qty = sum(t['amount'] for t in bt)
-                    pos[sym] = {'entry': cost/qty if qty>0 else cp, 'amt': amt, 'rem': 0.0, 'dca': cost>16.0}
-                    print(f"Resumed {sym} | Avg:{pos[sym]['entry']} | DCA:{pos[sym]['dca']}", flush=True)
+                bt = [t for t in ex.fetch_my_trades(sym, limit=30) if t['side']=='buy']
+                cost, qty = 0.0, 0.0
+                for t in reversed(bt):
+                    cost += t['cost']; qty += t['amount']
+                    if qty >= amt * 0.98: break
+                avg_c = (cost / qty) if qty > 0 else cp
+                pos[sym] = {'entry': avg_c, 'amt': amt, 'rem': 0.0, 'dca': cost > 16.0}
+                print(f"Resumed {sym} | TrueAvg:{avg_c:.7f} | Cost:{cost:.2f}$ | DCA:{pos[sym]['dca']}", flush=True)
     except Exception: pass
     return pos
 
 def run():
-    print("Capped Pullback Radar Pro Starting...", flush=True)
+    print("True-Cost Capped Pullback Radar Starting...", flush=True)
     load_memes(); ex.load_markets()
     pos = resume(); lows, hist, watch, alt, rt = {}, {}, {}, {}, time.time()
     while True:
@@ -77,7 +80,7 @@ def run():
             for s in list(pos.keys()):
                 x = pos[s]; cp = ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry'])/x['entry'])*100
                 tgt = 15.0 if x['dca'] else 10.0
-                print(f"[{s}] P:{cp} | Avg:{x['entry']} | PnL:{pnl:.2f}% | Tgt:+{tgt}%", flush=True)
+                print(f"[{s}] P:{cp} | Avg:{x['entry']:.7f} | PnL:{pnl:.2f}% | Tgt:+{tgt}%", flush=True)
                 if x['rem'] >= 2.0 and pnl <= -2.0:
                     _, ta, ts = buy_lim(s, cp, x['rem'])
                     if ta > 0: x['entry'] = ((x['entry']*x['amt'])+ts)/(x['amt']+ta); x['amt']+=ta; x['rem']=0.0
