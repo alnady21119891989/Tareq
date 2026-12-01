@@ -126,7 +126,8 @@ def run():
     while True:
         try:
             if time.time() - reload_t > 900:
-                exchange.load_markets(True); reload_t = time.time()
+                exchange.load_markets(True)
+                reload_t = time.time()
 
             for sym_p in list(active_positions.keys()):
                 pos = active_positions[sym_p]
@@ -139,7 +140,8 @@ def run():
                     _, t_amt, t_spent = place_limit_buy(sym_p, curr_p, pos['rem_initial'])
                     if t_amt > 0:
                         pos['entry'] = ((pos['entry'] * pos['amt']) + t_spent) / (pos['amt'] + t_amt)
-                        pos['amt'] += t_amt; pos['rem_initial'] = 0.0
+                        pos['amt'] += t_amt
+                        pos['rem_initial'] = 0.0
 
                 if not pos['dca_done'] and pnl <= -10.0:
                     free_u = exchange.fetch_balance().get('USDT', {}).get('free', 0)
@@ -147,7 +149,9 @@ def run():
                         _, dca_amt, dca_spent = place_limit_buy(sym_p, curr_p, TRADE_USDT)
                         if dca_amt > 0:
                             pos['entry'] = ((pos['entry'] * pos['amt']) + dca_spent) / (pos['amt'] + dca_amt)
-                            pos['amt'] += dca_amt; pos['dca_done'] = True; pos['rem_initial'] = 0.0
+                            pos['amt'] += dca_amt
+                            pos['dca_done'] = True
+                            pos['rem_initial'] = 0.0
                             print(f"DCA Executed for {sym_p}! New Avg:{pos['entry']}", flush=True)
 
                 if pnl >= target:
@@ -166,13 +170,16 @@ def run():
                 if sym in pullback_watch:
                     pw = pullback_watch[sym]
                     if time.time() - pw['time'] > 900:
-                        del pullback_watch[sym]; continue
+                        del pullback_watch[sym]
+                        continue
                     if p > pw['peak']:
-                        pw['peak'] = p; continue
+                        pw['peak'] = p
+                        continue
                     dip = ((pw['peak'] - p) / pw['peak']) * 100
                     if dip > 6.5:
                         print(f"[CANCELLED] {sym} dropped too deep (-{dip:.1f}%)", flush=True)
-                        del pullback_watch[sym]; continue
+                        del pullback_watch[sym]
+                        continue
                     if 2.5 <= dip <= 5.5:
                         del pullback_watch[sym]
                         alerted[sym] = time.time()
@@ -192,11 +199,8 @@ def run():
 
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if sym not in lows or p < lows[sym]:
-                        lows[sym] = p; continue
+                        lows[sym] = p
+                        continue
                     bounce = ((p - lows[sym]) / lows[sym]) * 100
                     if bounce >= 6.0 and check_active_surge(sym) and (time.time() - alerted.get(sym, 0)) > 600:
                         pullback_watch[sym] = {'peak': p, 'time': time.time()}
-                        print(f"[SURGE DETECTED] {sym} @ {p} (+{bounce:.1f}% bounce) -> Waiting for -2.5% dip!", flush=True)
-
-                if vol <= 50000 and sym not in pullback_watch:
-                    if sym not in history:
