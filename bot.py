@@ -10,6 +10,7 @@ SECRET_KEY = 'd040ee504020be52b547d27c1e3993af0d8794a2129fa2d2ffd84dd4e092824f'
 exchange = ccxt.gate({'apiKey': API_KEY, 'secret': SECRET_KEY, 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 
 TRADE_USDT = 12.2
+IGNORE_COINS = {'USDT', 'GT', 'SNFT1'} # عملات المحفظة التي يتجاهلها البوت ولا يبيعها
 BAD_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/')
 MEME_SET = {
     'DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','BOME','MEW',
@@ -46,7 +47,6 @@ def has_coin_or_low_usdt(symbol, price):
         base, _ = symbol.split('/')
         owned_qty = bal.get(base.upper(), {}).get('total', 0)
         if (owned_qty * price) > 3.0:
-            print(f"Skipping {symbol}: Already owned in wallet!", flush=True)
             return True
         return False
     except Exception:
@@ -101,10 +101,10 @@ def place_limit_buy(symbol, price, usdt_amount):
     exchange.cancel_order(order['id'], symbol)
     return None, 0, 0
 
-def manage(symbol, entry, amt, spent):
-    rem_initial = max(0.0, TRADE_USDT - spent)
-    dca_done = False
-    print(f"Bought {symbol} at {entry} | Target: +10% (or +15% after DCA)", flush=True)
+def manage(symbol, entry, amt, spent, is_dca_already=False):
+    rem_initial = 0.0 if is_dca_already else max(0.0, TRADE_USDT - spent)
+    dca_done = is_dca_already
+    print(f"Managing {symbol} | AvgEntry:{entry} | Qty:{amt} | DCA:{dca_done}", flush=True)
     while True:
         try:
             curr = exchange.fetch_ticker(symbol)['last']
@@ -126,7 +126,6 @@ def manage(symbol, entry, amt, spent):
                     amt += dca_amt; dca_done = True; rem_initial = 0.0
                     print(f"DCA done! New Avg:{entry} | New Target: +15%", flush=True)
 
-            # البيع الكامل: +10% للشراء الأول، أو +15% بعد التعزيز
             if pnl >= target:
                 exchange.create_market_sell_order(symbol, amt)
                 print(f"Target +{target}% Hit ({pnl:.2f}%)! Sold 100% of Qty!", flush=True)
@@ -137,10 +136,38 @@ def manage(symbol, entry, amt, spent):
             print(f"Err: {e}", flush=True)
             time.sleep(3)
 
+def resume_open_trade():
+    """يفحص المحفظة عند بدء أي جلسة جديدة ويكمل مراقبة وبيع أي صفقة مفتوحة تلقائياً"""
+    try:
+        bal = exchange.fetch_balance()
+        for coin, info in bal.get('total', {}).items():
+            if coin in IGNORE_COINS or info <= 0:
+                continue
+            sym = f"{coin}/USDT"
+            if sym not in exchange.markets:
+                continue
+            curr_p = exchange.fetch_ticker(sym)['last']
+            val_usdt = info * curr_p
+            if val_usdt >= 3.0:
+                # حساب متوسط سعر الشراء من سجل صفقات المستخدم الأخيرة
+                my_trades = exchange.fetch_my_trades(sym, limit=10)
+                buy_trades = [t for t in my_trades if t['side'] == 'buy']
+                if buy_trades:
+                    tot_cost = sum(t['cost'] for t in buy_trades[-2:])
+                    tot_qty = sum(t['amount'] for t in buy_trades[-2:])
+                    avg_entry = (tot_cost / tot_qty) if tot_qty > 0 else curr_p
+                    already_dca = tot_cost > 16.0
+                    print(f"Resuming open trade from previous session: {sym} (Val: {val_usdt:.2f}$)", flush=True)
+                    manage(sym, avg_entry, info, tot_cost, is_dca_already=already_dca)
+                    return
+    except Exception as e:
+        print(f"Resume check note: {e}", flush=True)
+
 def run():
-    print("Wallet-Protected Scalper (+10% Initial / +15% DCA) Starting...", flush=True)
+    print("Continuous Auto-Resume Scalper (+10% / +15% DCA) Starting...", flush=True)
     load_all_memes()
     exchange.load_markets()
+    resume_open_trade()
     lows, history, reload_t = {}, {}, time.time()
     while True:
         try:
@@ -182,3 +209,4 @@ def run():
 
 if __name__ == '__main__':
     run()
+        
