@@ -166,16 +166,13 @@ def run():
                 if sym in pullback_watch:
                     pw = pullback_watch[sym]
                     if time.time() - pw['time'] > 900:
-                        del pullback_watch[sym]
-                        continue
+                        del pullback_watch[sym]; continue
                     if p > pw['peak']:
-                        pw['peak'] = p
-                        continue
+                        pw['peak'] = p; continue
                     dip = ((pw['peak'] - p) / pw['peak']) * 100
                     if dip > 6.5:
                         print(f"[CANCELLED] {sym} dropped too deep (-{dip:.1f}%)", flush=True)
-                        del pullback_watch[sym]
-                        continue
+                        del pullback_watch[sym]; continue
                     if 2.5 <= dip <= 5.5:
                         del pullback_watch[sym]
                         alerted[sym] = time.time()
@@ -191,7 +188,7 @@ def run():
                                 }
                         else:
                             print(f"[PULLBACK SIGNAL] {sym} @ {p} (-{dip:.1f}% dip from {pw['peak']}) - Waiting for USDT", flush=True)
-                        continue
+                    continue
 
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if sym not in lows or p < lows[sym]:
@@ -200,5 +197,6 @@ def run():
                     if bounce >= 6.0 and check_active_surge(sym) and (time.time() - alerted.get(sym, 0)) > 600:
                         pullback_watch[sym] = {'peak': p, 'time': time.time()}
                         print(f"[SURGE DETECTED] {sym} @ {p} (+{bounce:.1f}% bounce) -> Waiting for -2.5% dip!", flush=True)
-                else:
-                    
+
+                if vol <= 50000 and sym not in pullback_watch:
+                    if sym not in history:
