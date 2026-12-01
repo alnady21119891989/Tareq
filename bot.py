@@ -68,7 +68,7 @@ def resume():
     return pos
 
 def run():
-    print("Compact Pullback Radar Starting...", flush=True)
+    print("Capped Pullback Radar Pro Starting...", flush=True)
     load_memes(); ex.load_markets()
     pos = resume(); lows, hist, watch, alt, rt = {}, {}, {}, {}, time.time()
     while True:
@@ -96,12 +96,12 @@ def run():
                     if p > pw['pk']: pw['pk'] = p; continue
                     dip = ((pw['pk'] - p)/pw['pk'])*100
                     if dip > 6.5: del watch[s]; continue
-                    if 2.5 <= dip <= 5.5:
+                    if 2.5 <= dip <= 5.5 and p <= pw['cap']:
                         del watch[s]; alt[s] = time.time()
                         fu = ex.fetch_balance().get('USDT',{}).get('free',0)
                         res = sum(USDT_AMT for k in pos.values() if not k['dca'])
                         if fu >= USDT_AMT + res:
-                            print(f"[BUY] {s} @ {p} (-{dip:.1f}% dip)", flush=True)
+                            print(f"[BUY] {s} @ {p} (-{dip:.1f}% dip <= cap {pw['cap']})", flush=True)
                             ap, fl, sp = buy_lim(s, p, USDT_AMT)
                             if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False}
                         else: print(f"[SIGNAL] {s} @ {p} (-{dip:.1f}% dip) - Busy", flush=True)
@@ -109,15 +109,15 @@ def run():
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if s not in lows or p < lows[s]: lows[s] = p; continue
                     if ((p-lows[s])/lows[s])*100 >= 6.0 and surge_ok(s) and time.time()-alt.get(s,0)>600:
-                        watch[s] = {'pk': p, 't': time.time()}; print(f"[SURGE] {s} @ {p} -> Wait dip", flush=True)
+                        watch[s] = {'pk': p, 'cap': p, 't': time.time()}; print(f"[SURGE] {s} @ {p} (Cap:{p}) -> Wait dip", flush=True)
                 if vol <= 50000 and s not in watch:
                     hl = hist.setdefault(s, deque(maxlen=30)); hl.append((p, vol))
                     op, ov = next(iter(hl))
                     p5 = ((p-op)/op)*100
                     if 5.0 <= p5 <= 11.0 and (vol-ov) >= 250 and surge_ok(s) and time.time()-alt.get(s,0)>600:
-                        watch[s] = {'pk': p, 't': time.time()}; print(f"[SURGE] {s} @ {p} (+{p5:.1f}%) -> Wait dip", flush=True)
+                        watch[s] = {'pk': p, 'cap': p, 't': time.time()}; print(f"[SURGE] {s} @ {p} (+{p5:.1f}%, Cap:{p}) -> Wait dip", flush=True)
             time.sleep(10)
         except Exception as e: print(f"Err: {e}", flush=True); time.sleep(5)
 
 if __name__ == '__main__': run()
-                
+        
