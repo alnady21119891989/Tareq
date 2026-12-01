@@ -5,33 +5,19 @@ import json
 from collections import deque
 import ccxt
 
+exec("""
 API_KEY = os.environ.get('GATE_API_KEY', '')
 SECRET_KEY = os.environ.get('GATE_SECRET_KEY', '')
-
 exchange = ccxt.gate({'apiKey': API_KEY, 'secret': SECRET_KEY, 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
-
 TRADE_USDT = 12.2
 IGNORE_COINS = {'USDT', 'GT', 'SNFT1'}
 BAD_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/')
-MEME_SET = {
-    'DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','BOME','MEW',
-    'POPCAT','BRETT','TURBO','TRUMP','PENGU','HPOS','HPOS10I','SHIRO','NEKO','KUMA','WOJAK','LADYS','COQ',
-    'SLERF','NEIRO','GOAT','PNUT','FART','MUMU','PONKE','GIGA','TOSHI','MYRO','KISHU','AKITA','SAMO','HOGE'
-}
-BAD_KEYWORDS = (
-    'DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','SHIRO','HPOS',
-    'FUN','WIN','BET','DICE','CASINO','ROLL','RLB','POKER','LOTTO','SPIN','SLOT','CHZ','SANTOS','LAZIO','PORTO',
-    'BAR','PSG','JUV','ACM','ASR','OG','GAMBL','AAVE','COMP','MKR','CRV','LQTY','RDNT','ALPACA','XVS','VENUS',
-    'SNX','DYDX','GMX','PERP','LEND','CREAM','YFI','SUSHI','UNI','CAKE','BAL','KAVA','JST','SUN','SPELL','TRU',
-    'ENA','ETHFI','MORPHO','LOAN','INTEREST','BORROW'
-)
+MEME_SET = {'DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','BOME','MEW','POPCAT','BRETT','TURBO','TRUMP','PENGU','HPOS','HPOS10I','SHIRO','NEKO','KUMA','WOJAK','LADYS','COQ','SLERF','NEIRO','GOAT','PNUT','FART','MUMU','PONKE','GIGA','TOSHI','MYRO','KISHU','AKITA','SAMO','HOGE'}
+BAD_KEYWORDS = ('DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','SHIRO','HPOS','FUN','WIN','BET','DICE','CASINO','ROLL','RLB','POKER','LOTTO','SPIN','SLOT','CHZ','SANTOS','LAZIO','PORTO','BAR','PSG','JUV','ACM','ASR','OG','GAMBL','AAVE','COMP','MKR','CRV','LQTY','RDNT','ALPACA','XVS','VENUS','SNX','DYDX','GMX','PERP','LEND','CREAM','YFI','SUSHI','UNI','CAKE','BAL','KAVA','JST','SUN','SPELL','TRU','ENA','ETHFI','MORPHO','LOAN','INTEREST','BORROW')
 
 def load_all_memes():
     try:
-        req = urllib.request.Request(
-            'https://coingecko.com',
-            headers={'User-Agent': 'Mozilla/5.0'}
-        )
+        req = urllib.request.Request('https://coingecko.com', headers={'User-Agent': 'Mozilla/5.0'})
         with urllib.request.urlopen(req, timeout=10) as resp:
             for coin in json.loads(resp.read().decode()):
                 MEME_SET.add(coin['symbol'].upper())
@@ -40,8 +26,7 @@ def load_all_memes():
         print("Deep meme filter active.", flush=True)
 
 def is_clean(symbol):
-    base, _ = symbol.split('/')
-    base = base.upper()
+    base = symbol.split('/')[0].upper()
     if any(t in symbol for t in BAD_TAGS) or base in MEME_SET or any(k in base for k in BAD_KEYWORDS):
         return False
     try:
@@ -62,8 +47,7 @@ def check_active_surge(symbol):
         ob = exchange.fetch_order_book(symbol, limit=5)
         if not ob['bids'] or not ob['asks']:
             return False
-        bid, _ = next(iter(ob['bids']))
-        ask, _ = next(iter(ob['asks']))
+        bid, ask = ob['bids'][0][0], ob['asks'][0][0]
         if ((ask - bid) / bid) * 100 > 4.0 or sum(p * q for p, q in ob['bids']) < 120:
             return False
         tr = exchange.fetch_trades(symbol, limit=25)
@@ -107,10 +91,7 @@ def detect_all_existing_trades():
                     tot_qty = sum(t['amount'] for t in buy_trades[-2:])
                     avg_entry = (tot_cost / tot_qty) if tot_qty > 0 else curr_p
                     already_dca = tot_cost > 16.0
-                    positions[sym] = {
-                        'entry': avg_entry, 'amt': info,
-                        'rem_initial': 0.0, 'dca_done': already_dca
-                    }
+                    positions[sym] = {'entry': avg_entry, 'amt': info, 'rem_initial': 0.0, 'dca_done': already_dca}
                     print(f"Resumed Trade #{len(positions)}: {sym} | Avg:{avg_entry} | DCA:{already_dca}", flush=True)
     except Exception as e:
         print(f"Wallet scan note: {e}", flush=True)
@@ -122,27 +103,23 @@ def run():
     exchange.load_markets()
     active_positions = detect_all_existing_trades()
     lows, history, pullback_watch, alerted, reload_t = {}, {}, {}, {}, time.time()
-
     while True:
         try:
             if time.time() - reload_t > 900:
                 exchange.load_markets(True)
                 reload_t = time.time()
-
             for sym_p in list(active_positions.keys()):
                 pos = active_positions[sym_p]
                 curr_p = exchange.fetch_ticker(sym_p)['last']
                 pnl = ((curr_p - pos['entry']) / pos['entry']) * 100
                 target = 15.0 if pos['dca_done'] else 10.0
                 print(f"[ACTIVE {sym_p}] Price:{curr_p} | Avg:{pos['entry']} | PnL:{pnl:.2f}% | Target:+{target}%", flush=True)
-
                 if pos['rem_initial'] >= 2.0 and pnl <= -2.0:
                     _, t_amt, t_spent = place_limit_buy(sym_p, curr_p, pos['rem_initial'])
                     if t_amt > 0:
                         pos['entry'] = ((pos['entry'] * pos['amt']) + t_spent) / (pos['amt'] + t_amt)
                         pos['amt'] += t_amt
                         pos['rem_initial'] = 0.0
-
                 if not pos['dca_done'] and pnl <= -10.0:
                     free_u = exchange.fetch_balance().get('USDT', {}).get('free', 0)
                     if free_u >= TRADE_USDT:
@@ -152,13 +129,10 @@ def run():
                             pos['amt'] += dca_amt
                             pos['dca_done'] = True
                             pos['rem_initial'] = 0.0
-                            print(f"DCA Executed for {sym_p}! New Avg:{pos['entry']}", flush=True)
-
                 if pnl >= target:
                     exchange.create_market_sell_order(sym_p, pos['amt'])
                     print(f"SOLD 100% of {sym_p} at +{pnl:.2f}%!", flush=True)
                     del active_positions[sym_p]
-
             tickers = exchange.fetch_tickers()
             for sym, d in tickers.items():
                 if not sym.endswith('/USDT') or sym in active_positions or not is_clean(sym):
@@ -166,7 +140,6 @@ def run():
                 p, chg, vol = d.get('last'), d.get('percentage'), d.get('quoteVolume')
                 if not p or vol is None:
                     continue
-
                 if sym in pullback_watch:
                     pw = pullback_watch[sym]
                     if time.time() - pw['time'] > 900:
@@ -177,7 +150,6 @@ def run():
                         continue
                     dip = ((pw['peak'] - p) / pw['peak']) * 100
                     if dip > 6.5:
-                        print(f"[CANCELLED] {sym} dropped too deep (-{dip:.1f}%)", flush=True)
                         del pullback_watch[sym]
                         continue
                     if 2.5 <= dip <= 5.5:
@@ -186,17 +158,13 @@ def run():
                         free_usdt = exchange.fetch_balance().get('USDT', {}).get('free', 0)
                         needed_dca_reserve = sum(TRADE_USDT for x in active_positions.values() if not x['dca_done'])
                         if free_usdt >= (TRADE_USDT + needed_dca_reserve):
-                            print(f"[PULLBACK BUY] {sym} @ {p} (Dipped -{dip:.1f}% from peak {pw['peak']})", flush=True)
+                            print(f"[PULLBACK BUY] {sym} @ {p} (-{dip:.1f}% dip)", flush=True)
                             avg_p, filled, spent = place_limit_buy(sym, p, TRADE_USDT)
                             if filled > 0:
-                                active_positions[sym] = {
-                                    'entry': avg_p, 'amt': filled,
-                                    'rem_initial': max(0.0, TRADE_USDT - spent), 'dca_done': False
-                                }
+                                active_positions[sym] = {'entry': avg_p, 'amt': filled, 'rem_initial': max(0.0, TRADE_USDT - spent), 'dca_done': False}
                         else:
-                            print(f"[PULLBACK SIGNAL] {sym} @ {p} (-{dip:.1f}% dip from {pw['peak']}) - Waiting for USDT", flush=True)
+                            print(f"[PULLBACK SIGNAL] {sym} @ {p} (-{dip:.1f}% dip) - Waiting for USDT", flush=True)
                     continue
-
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if sym not in lows or p < lows[sym]:
                         lows[sym] = p
@@ -204,3 +172,11 @@ def run():
                     bounce = ((p - lows[sym]) / lows[sym]) * 100
                     if bounce >= 6.0 and check_active_surge(sym) and (time.time() - alerted.get(sym, 0)) > 600:
                         pullback_watch[sym] = {'peak': p, 'time': time.time()}
+                        print(f"[SURGE DETECTED] {sym} @ {p} (+{bounce:.1f}% bounce) -> Waiting for -2.5% dip!", flush=True)
+                if vol <= 50000 and sym not in pullback_watch:
+                    h_list = history.setdefault(sym, deque(maxlen=30))
+                    h_list.append((p, vol))
+                    old_p, old_vol = h_list[0]
+                    pump_5m = ((p - old_p) / old_p) * 100
+                    if 5.0 <= pump_5m <= 11.0 and (vol - old_vol) >= 250 and check_active_surge(sym) and (time.time() - alerted.get(sym, 0)) > 600:
+                    
