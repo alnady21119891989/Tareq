@@ -1,11 +1,12 @@
+import os
 import time
 import urllib.request
 import json
 from collections import deque
 import ccxt
 
-API_KEY = '93112ba916eec98ca77830cd67b3b744'
-SECRET_KEY = 'd040ee504020be52b547d27c1e3993af0d8794a2129fa2d2ffd84dd4e092824f'
+API_KEY = os.environ.get('GATE_API_KEY', '')
+SECRET_KEY = os.environ.get('GATE_SECRET_KEY', '')
 
 exchange = ccxt.gate({'apiKey': API_KEY, 'secret': SECRET_KEY, 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 
@@ -88,7 +89,6 @@ def place_limit_buy(symbol, price, usdt_amount):
     return None, 0, 0
 
 def detect_all_existing_trades():
-    """يكتشف جميع الصفقات المفتوحة في المحفظة ويكمل إدارتها بالتوازي"""
     positions = {}
     try:
         bal = exchange.fetch_balance()
@@ -117,7 +117,7 @@ def detect_all_existing_trades():
     return positions
 
 def run():
-    print("Unlimited Balance-Based Multi-Trade Radar + Live Signals Starting...", flush=True)
+    print("Secure Unlimited Multi-Trade Radar Starting...", flush=True)
     load_all_memes()
     exchange.load_markets()
     active_positions = detect_all_existing_trades()
@@ -128,7 +128,6 @@ def run():
             if time.time() - reload_t > 900:
                 exchange.load_markets(True); reload_t = time.time()
 
-            # 1. إدارة جميع الصفقات المفتوحة بالتوازي
             for sym_p in list(active_positions.keys()):
                 pos = active_positions[sym_p]
                 curr_p = exchange.fetch_ticker(sym_p)['last']
@@ -156,7 +155,6 @@ def run():
                     print(f"SOLD 100% of {sym_p} at +{pnl:.2f}%!", flush=True)
                     del active_positions[sym_p]
 
-            # 2. فحص السوق وفتح صفقات جديدة طالما الرصيد يسمح (مع حجز احتياطي التعزيز)
             for sym, d in exchange.fetch_tickers().items():
                 if not sym.endswith('/USDT') or sym in active_positions or not is_clean(sym):
                     continue
