@@ -16,7 +16,8 @@ def load_memes():
     except Exception: pass
 
 def clean(sym):
-    b = sym.split('/').upper()
+    b, _, _ = sym.partition('/')
+    b = b.upper()
     if any(t in sym for t in BAD_TAGS) or b in MEMES or any(k in b for k in BAD_KW): return False
     try:
         m = ex.market(sym); inf = m.get('info', {})
@@ -31,7 +32,8 @@ def surge_ok(sym):
     try:
         ob = ex.fetch_order_book(sym, limit=5)
         if not ob['bids'] or not ob['asks']: return False
-        bid, ask = ob['bids'], ob['asks']
+        bid, _ = next(iter(ob['bids']))
+        ask, _ = next(iter(ob['asks']))
         if ((ask-bid)/bid)*100 > 4.0 or sum(p*q for p,q in ob['bids']) < 120: return False
         tr = ex.fetch_trades(sym, limit=25); ms = time.time()*1000
         buys = sum(t['cost'] for t in tr if t['side']=='buy' and (ms-t['timestamp'])<=300000)
@@ -110,7 +112,7 @@ def run():
                         watch[s] = {'pk': p, 't': time.time()}; print(f"[SURGE] {s} @ {p} -> Wait dip", flush=True)
                 if vol <= 50000 and s not in watch:
                     hl = hist.setdefault(s, deque(maxlen=30)); hl.append((p, vol))
-                    op, ov = hl
+                    op, ov = next(iter(hl))
                     p5 = ((p-op)/op)*100
                     if 5.0 <= p5 <= 11.0 and (vol-ov) >= 250 and surge_ok(s) and time.time()-alt.get(s,0)>600:
                         watch[s] = {'pk': p, 't': time.time()}; print(f"[SURGE] {s} @ {p} (+{p5:.1f}%) -> Wait dip", flush=True)
@@ -118,3 +120,4 @@ def run():
         except Exception as e: print(f"Err: {e}", flush=True); time.sleep(5)
 
 if __name__ == '__main__': run()
+                
