@@ -1,23 +1,35 @@
 name: Run Gate Bot 24/7
 
 on:
+  workflow_dispatch:
   schedule:
     - cron: '0 */6 * * *'
-  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
 
 jobs:
   run-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: '3.11'
+
       - name: Install ccxt
         run: pip install ccxt
+
       - name: Run Bot
-        run: timeout 20500 python bot.py 
+        run: timeout 20400 python bot.py || true
+
+      - name: Auto Restart Next Session
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run "Run Gate Bot 24/7" --repo ${{ github.repository }}
         
