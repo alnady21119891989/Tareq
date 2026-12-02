@@ -34,6 +34,18 @@ def clean(sym):
         return m.get('active', True)
     except Exception: return True
 
+def trend_15m_ok(sym, curr_p):
+    try:
+        c = ex.fetch_ohlcv(sym, '15m', limit=6)
+        if len(c) < 4: return True
+        closes = [x for x in c]
+        avg_6 = sum(closes) / len(closes)
+        if curr_p < avg_6: return False
+        prev_open, prev_close = c[-2], c[-2]
+        if prev_open > 0 and ((prev_close - prev_open) / prev_open) * 100 <= -4.5: return False
+        return True
+    except Exception: return True
+
 def surge_ok(sym):
     try:
         ob = ex.fetch_order_book(sym, limit=5)
@@ -80,7 +92,7 @@ def resume():
     return pos
 
 def run():
-    print(f"{CYN}[{ts()}] High-Frequency Scalper Radar (+6.5% / +16% Targets) Starting...{RST}", flush=True)
+    print(f"{CYN}[{ts()}] 15m-Trend Filtered Scalper (+6.5% / +16% Targets) Starting...{RST}", flush=True)
     load_memes(); ex.load_markets()
     pos = resume(); lows, hist, watch, alt, rt = {}, {}, {}, {}, time.time()
     while True:
@@ -117,13 +129,16 @@ def run():
                         if pw['low'] is None or p < pw['low']: pw['low'] = p; continue
                     if pw['low'] is not None and p >= pw['low'] * 1.005 and p <= pw['cap']:
                         del watch[s]; alt[s] = time.time()
+                        if not trend_15m_ok(s, p):
+                            print(f"{RED}[{ts()}] [SKIPPED 15m DOWNTREND] {s} @ {p}{RST}", flush=True)
+                            continue
                         fu = ex.fetch_balance().get('USDT',{}).get('free',0)
                         res = sum(USDT_AMT for k in pos.values() if not k['dca'])
                         if fu >= USDT_AMT + res:
-                            print(f"{GRN}[{ts()}] [SCALP BUY] {s} @ {p} (Low:{pw['low']} -> +0.5% bounce){RST}", flush=True)
+                            print(f"{GRN}[{ts()}] [SCALP BUY] {s} @ {p} (15m Trend OK){RST}", flush=True)
                             ap, fl, sp = buy_lim(s, p, USDT_AMT)
                             if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False}
-                        else: print(f"{GRN}[{ts()}] [SCALP SIGNAL] {s} @ {p} (Low:{pw['low']}) - Busy{RST}", flush=True)
+                        else: print(f"{GRN}[{ts()}] [SCALP SIGNAL] {s} @ {p} (15m OK) - Busy{RST}", flush=True)
                     continue
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if s not in lows or p < lows[s]: lows[s] = p; continue
@@ -139,4 +154,3 @@ def run():
         except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True); time.sleep(5)
 
 if __name__ == '__main__': run()
-        
