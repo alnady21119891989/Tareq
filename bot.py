@@ -6,7 +6,7 @@ import ccxt
 ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.environ.get('GATE_SECRET_KEY', ''), 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 USDT_AMT, IGNORE = 10.5, {'USDT', 'GT', 'SNFT1'}
 BAD_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/')
-BAD_KW = ('DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','WOLF','LOBO','RUNE','PUP','DOG','APE','MONKEY','PIG','FOX','DUCK','FUN','WIN','BET','DICE','CASINO','ROLL','POKER','LOTTO','CHZ','SANTOS','LAZIO','PORTO','BAR','PSG','JUV','AAVE','COMP','MKR','CRV','LQTY','RDNT','ALPACA','XVS','SNX','DYDX','GMX','PERP','LEND','YFI','SUSHI','UNI','CAKE','BAL','KAVA','JST','SUN','SPELL','TRU','ENA','ETHFI','MORPHO','LOAN','BORROW','STOCK','EQUITY','XSTOCK','TSLA','AAPL','NVDA','MSFT','AMZN','GOOGL','META','NFLX','AMD','INTC','COIN','MSTR','HOOD','GME','AMC','SPY','QQQ','DIA','IWM','ARKK','BABA','NIO','PLTR','UBER','DIS','BA','JPM','GS','V','MA','WMT','KO','MCD','NKE','PFE','JNJ','XOM','CVX','GOLD','SLV','OIL','SPX','NDX','NAS100','US30')
+BAD_KW = ('DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','WOLF','LOBO','RUNE','PUP','DOG','APE','MONKEY','PIG','FOX','DUCK','MYRO','FUN','WIN','BET','DICE','CASINO','ROLL','POKER','LOTTO','CHZ','SANTOS','LAZIO','PORTO','BAR','PSG','JUV','AAVE','COMP','MKR','CRV','LQTY','RDNT','ALPACA','XVS','SNX','DYDX','GMX','PERP','LEND','YFI','SUSHI','UNI','CAKE','BAL','KAVA','JST','SUN','SPELL','TRU','ENA','ETHFI','MORPHO','LOAN','BORROW','STOCK','EQUITY','XSTOCK','TSLA','AAPL','NVDA','MSFT','AMZN','GOOGL','META','NFLX','AMD','INTC','COIN','MSTR','HOOD','GME','AMC','SPY','QQQ','DIA','IWM','ARKK','BABA','NIO','PLTR','UBER','DIS','BA','JPM','GS','V','MA','WMT','KO','MCD','NKE','PFE','JNJ','XOM','CVX','GOLD','SLV','OIL','SPX','NDX','NAS100','US30')
 MEMES = set(BAD_KW)
 YEL, GRN, CYN, RED, RST = '\033[1;33m', '\033[1;32m', '\033[1;36m', '\033[1;31m', '\033[0m'
 
@@ -78,12 +78,12 @@ def resume():
                     cost += t['cost']; qty += t['amount']
                     if qty >= amt * 0.98: break
                 avg_c = (cost / qty) if qty > 0 else cp
-                pos[sym] = {'entry': avg_c, 'amt': amt, 'rem': 0.0, 'dca': cost > 15.0}
+                pos[sym] = {'entry': avg_c, 'amt': amt, 'rem': 0.0, 'dca': cost > 15.0, 'pk_pnl': 0.0}
                 print(f"{CYN}[{ts()}] Resumed {sym} | Avg:{avg_c:.7f} | DCA:{pos[sym]['dca']}{RST}", flush=True)
     except Exception: pass
     return pos
 
-print(f"{CYN}[{ts()}] Pro Stock-Blocked Radar Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] Trailing-Profit Rocket Radar (MYRO Blocked) Starting...{RST}", flush=True)
 load_memes(); ex.load_markets()
 pos = resume(); lows, hist, watch, alt, sold_mem, rt = {}, {}, {}, {}, {}, time.time()
 while True:
@@ -92,16 +92,17 @@ while True:
         for s in list(pos.keys()):
             x = pos[s]; cp = ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry'])/x['entry'])*100
             tgt = 16.0 if x['dca'] else 6.5
-            print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | PnL:{pnl:.2f}% | Tgt:+{tgt}%", flush=True)
+            if pnl > x.get('pk_pnl', 0.0): x['pk_pnl'] = pnl
+            print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | PnL:{pnl:.2f}% | Peak:{x['pk_pnl']:.2f}%", flush=True)
             if x['rem'] >= 2.0 and pnl <= -2.0:
                 _, ta, ts_val = buy_lim(s, cp, x['rem'])
                 if ta > 0: x['entry'] = ((x['entry']*x['amt'])+ts_val)/(x['amt']+ta); x['amt']+=ta; x['rem']=0.0
             if not x['dca'] and pnl <= -10.0 and ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
                 _, da, ds = buy_lim(s, cp, USDT_AMT)
-                if da > 0: x['entry'] = ((x['entry']*x['amt'])+ds)/(x['amt']+da); x['amt']+=da; x['dca']=True; x['rem']=0.0
-            if pnl >= tgt:
+                if da > 0: x['entry'] = ((x['entry']*x['amt'])+ds)/(x['amt']+da); x['amt']+=da; x['dca']=True; x['rem']=0.0; x['pk_pnl']=0.0
+            if x['pk_pnl'] >= tgt and (pnl <= x['pk_pnl'] - 2.5 or pnl >= 120.0):
                 sq = ex.fetch_balance().get(s.split('/')[0], {}).get('free', 0)
-                if sq > 0: ex.create_market_sell_order(s, sq); print(f"{CYN}[{ts()}] SOLD {s} ({sq}) +{pnl:.2f}%!{RST}", flush=True)
+                if sq > 0: ex.create_market_sell_order(s, sq); print(f"{CYN}[{ts()}] TRAILING SOLD {s} +{pnl:.2f}% (Peak:+{x['pk_pnl']:.2f}%)!{RST}", flush=True)
                 alt[s] = time.time(); sold_mem[s] = {'p': cp, 't': time.time(), 'low': None}; del pos[s]
         for s, d in ex.fetch_tickers().items():
             if not s.endswith('/USDT') or s in pos or not clean(s): continue
@@ -114,11 +115,12 @@ while True:
                     if sm['low'] is None or p < sm['low']: sm['low'] = p
                     elif p >= sm['low'] * 1.006 and trend_15m_ok(s, p):
                         del sold_mem[s]; alt[s] = time.time()
-                        if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + sum(USDT_AMT for k in pos.values() if not k['dca']):
+                        res = USDT_AMT if any(not k['dca'] for k in pos.values()) else 0.0
+                        if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + res:
                             print(f"{GRN}[{ts()}] [RE-ENTRY -10%] {s} @ {p}{RST}", flush=True)
                             ap, fl, sp = buy_lim(s, p, USDT_AMT)
-                            if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False}
-                    continue
+                            if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False, 'pk_pnl': 0.0}
+                continue
             if time.time() - alt.get(s, 0) <= 7200: continue
             if s in watch:
                 pw = watch[s]
@@ -131,10 +133,11 @@ while True:
                 if pw['low'] is not None and p >= pw['low'] * 1.005 and p <= pw['cap']:
                     del watch[s]; alt[s] = time.time()
                     if not trend_15m_ok(s, p): print(f"{RED}[{ts()}] [SKIP 15m] {s} @ {p}{RST}", flush=True); continue
-                    if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + sum(USDT_AMT for k in pos.values() if not k['dca']):
+                    res = USDT_AMT if any(not k['dca'] for k in pos.values()) else 0.0
+                    if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + res:
                         print(f"{GRN}[{ts()}] [SCALP BUY] {s} @ {p}{RST}", flush=True)
                         ap, fl, sp = buy_lim(s, p, USDT_AMT)
-                        if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False}
+                        if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False, 'pk_pnl': 0.0}
                     else: print(f"{GRN}[{ts()}] [SCALP SIGNAL] {s} @ {p} - Busy{RST}", flush=True)
                 continue
             if low24 and low24 > 0 and p > low24 * 1.20: continue
@@ -147,7 +150,4 @@ while True:
                 op, ov = hl[0]
                 p5 = ((p-op)/op)*100
                 if 4.0 <= p5 <= 11.0 and (vol-ov) >= 200 and surge_ok(s):
-                    watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (+{p5:.1f}%) -> Wait dip{RST}", flush=True)
-        time.sleep(10)
-    except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True); time.sleep(5)
-    
+                    
