@@ -54,14 +54,17 @@ def buy_lim(sym, p, usdt):
     if f > 0:
         if st['status'] == 'open': ex.cancel_order(o['id'], sym)
         avg = st.get('average') or lim
-        return avg, f, f*avg
+        base_c, _, _ = sym.partition('/')
+        real_f = ex.fetch_balance().get(base_c, {}).get('free', f * 0.997)
+        return avg, real_f, f * avg
     ex.cancel_order(o['id'], sym)
     return None, 0, 0
 
 def resume():
     pos = {}
     try:
-        for c, amt in ex.fetch_balance().get('total', {}).items():
+        bal = ex.fetch_balance()
+        for c, amt in bal.get('free', {}).items():
             if c in IGNORE or amt <= 0 or f"{c}/USDT" not in ex.markets: continue
             sym = f"{c}/USDT"; cp = ex.fetch_ticker(sym)['last']
             if amt * cp >= 3.0:
@@ -77,7 +80,7 @@ def resume():
     return pos
 
 def run():
-    print(f"{CYN}[{ts()}] Fast Capped Bounce Radar (+8% / +20% Targets) Starting...{RST}", flush=True)
+    print(f"{CYN}[{ts()}] Fee-Safe Bounce Radar (+8% / +20% Targets) Starting...{RST}", flush=True)
     load_memes(); ex.load_markets()
     pos = resume(); lows, hist, watch, alt, rt = {}, {}, {}, {}, time.time()
     while True:
@@ -89,12 +92,17 @@ def run():
                 print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | PnL:{pnl:.2f}% | Tgt:+{tgt}%", flush=True)
                 if x['rem'] >= 2.0 and pnl <= -2.0:
                     _, ta, ts_val = buy_lim(s, cp, x['rem'])
-                    if ta > 0: x['entry'] = ((x['entry']*x['amt'])+ts_val)/(x['amt']+ta); x['amt']+=ta; x['rem']=0.0
+                    if ta > 0: x['entry'] = ((x['entry']*x['amt'])+ts_val)/(x['amt']+ta); x['amt']=ta; x['rem']=0.0
                 if not x['dca'] and pnl <= -10.0 and ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
                     _, da, ds = buy_lim(s, cp, USDT_AMT)
-                    if da > 0: x['entry'] = ((x['entry']*x['amt'])+ds)/(x['amt']+da); x['amt']+=da; x['dca']=True; x['rem']=0.0
+                    if da > 0: x['entry'] = ((x['entry']*x['amt'])+ds)/(x['amt']+da); x['amt']=da; x['dca']=True; x['rem']=0.0
                 if pnl >= tgt:
-                    ex.create_market_sell_order(s, x['amt']); print(f"{CYN}[{ts()}] SOLD {s} +{pnl:.2f}%!{RST}", flush=True); del pos[s]
+                    base_c, _, _ = s.partition('/')
+                    sell_qty = ex.fetch_balance().get(base_c, {}).get('free', 0)
+                    if sell_qty > 0:
+                        ex.create_market_sell_order(s, sell_qty)
+                        print(f"{CYN}[{ts()}] SOLD {s} ({sell_qty}) at +{pnl:.2f}%!{RST}", flush=True)
+                    del pos[s]
             for s, d in ex.fetch_tickers().items():
                 if not s.endswith('/USDT') or s in pos or not clean(s): continue
                 p, chg, vol = d.get('last'), d.get('percentage'), d.get('quoteVolume')
@@ -131,4 +139,4 @@ def run():
         except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True); time.sleep(5)
 
 if __name__ == '__main__': run()
-           
+    
