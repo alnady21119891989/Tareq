@@ -38,12 +38,8 @@ def trend_15m_ok(sym, curr_p):
     try:
         c = ex.fetch_ohlcv(sym, '15m', limit=6)
         if len(c) < 4: return True
-        closes = [x for x in c]
-        avg_6 = sum(closes) / len(closes)
-        if curr_p < avg_6: return False
-        prev_open, prev_close = c[-2], c[-2]
-        if prev_open > 0 and ((prev_close - prev_open) / prev_open) * 100 <= -4.0: return False
-        return True
+        closes = [row.pop(4) for row in [list(x) for x in c]]
+        return curr_p >= (sum(closes) / len(closes))
     except Exception: return True
 
 def surge_ok(sym):
@@ -92,9 +88,9 @@ def resume():
     return pos
 
 def run():
-    print(f"{CYN}[{ts()}] Smart -10% Re-Entry & 24h-Low Scalper Starting...{RST}", flush=True)
+    print(f"{CYN}[{ts()}] Smart Re-Entry (-10% Dip) & DCA Scalper Starting...{RST}", flush=True)
     load_memes(); ex.load_markets()
-    pos = resume(); lows, hist, watch, alt, sold_at, rt = {}, {}, {}, {}, {}, time.time()
+    pos = resume(); lows, hist, watch, alt, sold_mem, rt = {}, {}, {}, {}, {}, time.time()
     while True:
         try:
             if time.time() - rt > 900: ex.load_markets(True); rt = time.time()
@@ -115,27 +111,26 @@ def run():
                         ex.create_market_sell_order(s, sell_qty)
                         print(f"{CYN}[{ts()}] SOLD {s} ({sell_qty}) at +{pnl:.2f}%!{RST}", flush=True)
                     alt[s] = time.time()
-                    sold_at[s] = {'p': cp, 'low': cp, 't': time.time()}
+                    sold_mem[s] = {'p': cp, 't': time.time(), 'low': None}
                     del pos[s]
             for s, d in ex.fetch_tickers().items():
                 if not s.endswith('/USDT') or s in pos or not clean(s): continue
                 p, chg, vol, low24 = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low')
                 if not p or vol is None: continue
-                if s in sold_at:
-                    sa = sold_at[s]
-                    if time.time() - sa['t'] > 7200: del sold_at[s]
-                    else:
-                        if p < sa['low']: sa['low'] = p
-                        drop_from_sell = ((sa['p'] - p) / sa['p']) * 100
-                        if drop_from_sell >= 10.0 and p >= sa['low'] * 1.006:
-                            del sold_at[s]; alt[s] = time.time()
+                if s in sold_mem:
+                    sm = sold_mem[s]
+                    if time.time() - sm['t'] > 7200: del sold_mem[s]
+                    elif p <= sm['p'] * 0.90:
+                        if sm['low'] is None or p < sm['low']: sm['low'] = p
+                        elif p >= sm['low'] * 1.006:
+                            del sold_mem[s]; alt[s] = time.time()
                             fu = ex.fetch_balance().get('USDT',{}).get('free',0)
                             res = sum(USDT_AMT for k in pos.values() if not k['dca'])
                             if fu >= USDT_AMT + res:
-                                print(f"{GRN}[{ts()}] [RE-ENTRY -10% DIP] {s} @ {p} (Sold @ {sa['p']}){RST}", flush=True)
+                                print(f"{GRN}[{ts()}] [RE-ENTRY -10% DIP] {s} @ {p} (Low:{sm['low']}){RST}", flush=True)
                                 ap, fl, sp = buy_lim(s, p, USDT_AMT)
                                 if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False}
-                        continue
+                            continue
                 if time.time() - alt.get(s, 0) <= 7200: continue
                 if s in watch:
                     pw = watch[s]
@@ -168,3 +163,9 @@ def run():
                     op, ov = next(iter(hl))
                     p5 = ((p-op)/op)*100
                     if 4.0 <= p5 <= 11.0 and (vol-ov) >= 200 and surge_ok(s):
+                        watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (+{p5:.1f}%, Cap:{p}) -> Wait dip{RST}", flush=True)
+            time.sleep(10)
+        except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True); time.sleep(5)
+
+if __name__ == '__main__': run()
+    
