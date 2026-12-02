@@ -152,4 +152,5 @@ while True:
                 if 4.0 <= p5 <= 11.0 and (vol-ov) >= 200 and surge_ok(s):
                     watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (+{p5:.1f}%) -> Wait dip{RST}", flush=True)
         time.sleep(10)
-        
+    except Exception as e:
+                
