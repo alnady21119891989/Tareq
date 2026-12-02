@@ -18,12 +18,15 @@ jobs:
       - name: Install ccxt
         run: pip install ccxt
 
-      - name: Build & Run Bot
+      - name: Run Bot
         env:
           GATE_API_KEY: ${{ secrets.GATE_API_KEY }}
           GATE_SECRET_KEY: ${{ secrets.GATE_SECRET_KEY }}
         run: |
-          cat << 'EOF' > bot.py
+          python3 -c "
+          import urllib.request
+          "
+          cat <<-'EOF' > bot.py
           import os, time, urllib.request, json
           from datetime import datetime, timezone, timedelta
           from collections import deque
@@ -46,7 +49,8 @@ jobs:
               except Exception: pass
 
           def clean(sym):
-              b = sym.split('/')[0].upper()
+              b, _, _ = sym.partition('/')
+              b = b.upper()
               if any(t in sym for t in BAD_TAGS) or b in MEMES or any(k in b for k in BAD_KW): return False
               if len(b) >= 4 and b.endswith('X') and b[:-1] in BAD_KW: return False
               try:
@@ -62,10 +66,15 @@ jobs:
               try:
                   c = ex.fetch_ohlcv(sym, '15m', limit=6)
                   if len(c) < 4: return True
-                  if p < (sum(x[4] for x in c) / len(c)): return False
-                  if c[-2][1] > 0 and ((c[-2][4] - c[-2][1]) / c[-2][1]) * 100 <= -3.5: return False
-                  if c[-1][1] > 0 and ((p - c[-1][1]) / c[-1][1]) * 100 > 4.0: return False
-                  if c[-1][2] > c[-1][3] and (p - c[-1][3]) / (c[-1][2] - c[-1][3]) > 0.65: return False
+                  closes = [r.pop(4) for r in [list(x) for x in c]]
+                  if p < (sum(closes) / len(closes)): return False
+                  cur = list(c.pop())
+                  prv = list(c.pop())
+                  _, co, ch, cl, _ = cur
+                  _, po, _, _, pc = prv
+                  if po > 0 and ((pc - po) / po) * 100 <= -3.5: return False
+                  if co > 0 and ((p - co) / co) * 100 > 4.0: return False
+                  if ch > cl and (p - cl) / (ch - cl) > 0.65: return False
                   return True
               except Exception: return True
 
@@ -73,7 +82,8 @@ jobs:
               try:
                   ob = ex.fetch_order_book(sym, limit=5)
                   if not ob['bids'] or not ob['asks']: return False
-                  bid, ask = ob['bids'][0][0], ob['asks'][0][0]
+                  bid, _ = next(iter(ob['bids']))
+                  ask, _ = next(iter(ob['asks']))
                   if ((ask-bid)/bid)*100 > 4.0 or sum(p*q for p,q in ob['bids']) < 100: return False
                   tr = ex.fetch_trades(sym, limit=25); ms = time.time()*1000
                   buys = sum(t['cost'] for t in tr if t['side']=='buy' and (ms-t['timestamp'])<=300000)
@@ -88,7 +98,7 @@ jobs:
               if f > 0:
                   if st['status'] == 'open': ex.cancel_order(o['id'], sym)
                   avg = st.get('average') or lim
-                  bc = sym.split('/')[0]
+                  bc, _, _ = sym.partition('/')
                   return avg, ex.fetch_balance().get(bc, {}).get('free', f * 0.997), f * avg
               ex.cancel_order(o['id'], sym)
               return None, 0, 0
@@ -112,7 +122,7 @@ jobs:
               return pos
 
           def run():
-              print(f"{CYN}[{ts()}] Self-Built Pro Radar Starting...{RST}", flush=True)
+              print(f"{CYN}[{ts()}] Pro Stock-Blocked & 15m-Guarded Radar Starting...{RST}", flush=True)
               load_memes(); ex.load_markets()
               pos = resume(); lows, hist, watch, alt, sold_mem, rt = {}, {}, {}, {}, {}, time.time()
               while True:
@@ -129,7 +139,8 @@ jobs:
                               _, da, ds = buy_lim(s, cp, USDT_AMT)
                               if da > 0: x['entry'] = ((x['entry']*x['amt'])+ds)/(x['amt']+da); x['amt']+=da; x['dca']=True; x['rem']=0.0
                           if pnl >= tgt:
-                              sq = ex.fetch_balance().get(s.split('/')[0], {}).get('free', 0)
+                              bc, _, _ = s.partition('/')
+                              sq = ex.fetch_balance().get(bc, {}).get('free', 0)
                               if sq > 0: ex.create_market_sell_order(s, sq); print(f"{CYN}[{ts()}] SOLD {s} ({sq}) +{pnl:.2f}%!{RST}", flush=True)
                               alt[s] = time.time(); sold_mem[s] = {'p': cp, 't': time.time(), 'low': None}; del pos[s]
                       for s, d in ex.fetch_tickers().items():
@@ -153,8 +164,4 @@ jobs:
                               pw = watch[s]
                               if time.time() - pw['t'] > 900: del watch[s]; continue
                               if p > pw['pk'] and pw['low'] is None: pw['pk'] = p; continue
-                              dip = ((pw['pk'] - p)/pw['pk'])*100
-                              if dip > 6.5: del watch[s]; continue
-                              if 2.0 <= dip <= 5.5 and p <= pw['cap']:
-                                  if pw['low'] is None or p < pw['low']: pw['low'] = p; continue
-                                  
+                              
