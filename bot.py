@@ -77,7 +77,7 @@ def resume():
     return pos
 
 def run():
-    print(f"{CYN}[{ts()}] Balanced 30m-Base Bounce Radar Starting...{RST}", flush=True)
+    print(f"{CYN}[{ts()}] Fast Capped Bounce Radar (+8% / +20% Targets) Starting...{RST}", flush=True)
     load_memes(); ex.load_markets()
     pos = resume(); lows, hist, watch, alt, rt = {}, {}, {}, {}, time.time()
     while True:
@@ -85,7 +85,7 @@ def run():
             if time.time() - rt > 900: ex.load_markets(True); rt = time.time()
             for s in list(pos.keys()):
                 x = pos[s]; cp = ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry'])/x['entry'])*100
-                tgt = 15.0 if x['dca'] else 10.0
+                tgt = 20.0 if x['dca'] else 8.0
                 print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | PnL:{pnl:.2f}% | Tgt:+{tgt}%", flush=True)
                 if x['rem'] >= 2.0 and pnl <= -2.0:
                     _, ta, ts_val = buy_lim(s, cp, x['rem'])
@@ -99,9 +99,6 @@ def run():
                 if not s.endswith('/USDT') or s in pos or not clean(s): continue
                 p, chg, vol = d.get('last'), d.get('percentage'), d.get('quoteVolume')
                 if not p or vol is None: continue
-                hl = hist.setdefault(s, deque(maxlen=180))
-                hl.append((time.time(), p, vol))
-                base_low = min(item_p for _, item_p, _ in hl)
                 if s in watch:
                     pw = watch[s]
                     if time.time() - pw['t'] > 900: del watch[s]; continue
@@ -115,7 +112,7 @@ def run():
                         fu = ex.fetch_balance().get('USDT',{}).get('free',0)
                         res = sum(USDT_AMT for k in pos.values() if not k['dca'])
                         if fu >= USDT_AMT + res:
-                            print(f"{GRN}[{ts()}] [BOUNCE BUY] {s} @ {p} (Low:{pw['low']} <= Cap:{pw['cap']:.6f}){RST}", flush=True)
+                            print(f"{GRN}[{ts()}] [BOUNCE BUY] {s} @ {p} (Low:{pw['low']} <= Cap:{pw['cap']}){RST}", flush=True)
                             ap, fl, sp = buy_lim(s, p, USDT_AMT)
                             if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False}
                         else: print(f"{GRN}[{ts()}] [BOUNCE SIGNAL] {s} @ {p} (Low:{pw['low']}) - Busy{RST}", flush=True)
@@ -123,18 +120,15 @@ def run():
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if s not in lows or p < lows[s]: lows[s] = p; continue
                     if ((p-lows[s])/lows[s])*100 >= 6.0 and surge_ok(s) and time.time()-alt.get(s,0)>600:
-                        cap_p = lows[s] * 1.065
-                        watch[s] = {'pk': p, 'cap': cap_p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (MaxBuy:{cap_p:.6f}) -> Wait dip{RST}", flush=True)
+                        watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (Cap:{p}) -> Wait dip{RST}", flush=True)
                 if vol <= 50000 and s not in watch:
-                    recent_5m = [(tp, tv) for tt, tp, tv in hl if time.time() - tt <= 300]
-                    if recent_5m:
-                        op, ov = next(iter(recent_5m))
-                        p5 = ((p-op)/op)*100
-                        if 5.0 <= p5 <= 11.0 and (vol-ov) >= 250 and surge_ok(s) and time.time()-alt.get(s,0)>600:
-                            cap_p = base_low * 1.065
-                            watch[s] = {'pk': p, 'cap': cap_p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (+{p5:.1f}%, MaxBuy:{cap_p:.6f}) -> Wait dip{RST}", flush=True)
+                    hl = hist.setdefault(s, deque(maxlen=30)); hl.append((p, vol))
+                    op, ov = next(iter(hl))
+                    p5 = ((p-op)/op)*100
+                    if 5.0 <= p5 <= 11.0 and (vol-ov) >= 250 and surge_ok(s) and time.time()-alt.get(s,0)>600:
+                        watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (+{p5:.1f}%, Cap:{p}) -> Wait dip{RST}", flush=True)
             time.sleep(10)
         except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True); time.sleep(5)
 
 if __name__ == '__main__': run()
-                                     
+           
