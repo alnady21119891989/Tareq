@@ -2,8 +2,10 @@ name: Run Gate Bot 24/7
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 */6 * * *'
+
+concurrency:
+  group: gate-bot-single-instance
+  cancel-in-progress: true
 
 permissions:
   actions: write
