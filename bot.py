@@ -83,7 +83,7 @@ def resume():
     except Exception: pass
     return pos
 
-print(f"{CYN}[{ts()}] Trailing-Profit Rocket Radar (MYRO Blocked) Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] Trailing-Profit Rocket Radar Starting...{RST}", flush=True)
 load_memes(); ex.load_markets()
 pos = resume(); lows, hist, watch, alt, sold_mem, rt = {}, {}, {}, {}, {}, time.time()
 while True:
@@ -150,4 +150,6 @@ while True:
                 op, ov = hl[0]
                 p5 = ((p-op)/op)*100
                 if 4.0 <= p5 <= 11.0 and (vol-ov) >= 200 and surge_ok(s):
-                    
+                    watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (+{p5:.1f}%) -> Wait dip{RST}", flush=True)
+        time.sleep(10)
+        
