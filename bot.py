@@ -42,7 +42,7 @@ def trend_15m_ok(sym, curr_p):
         avg_6 = sum(closes) / len(closes)
         if curr_p < avg_6: return False
         prev_open, prev_close = c[-2], c[-2]
-        if prev_open > 0 and ((prev_close - prev_open) / prev_open) * 100 <= -4.5: return False
+        if prev_open > 0 and ((prev_close - prev_open) / prev_open) * 100 <= -4.0: return False
         return True
     except Exception: return True
 
@@ -92,9 +92,9 @@ def resume():
     return pos
 
 def run():
-    print(f"{CYN}[{ts()}] 15m-Trend Filtered Scalper (+6.5% / +16% Targets) Starting...{RST}", flush=True)
+    print(f"{CYN}[{ts()}] Smart -10% Re-Entry & 24h-Low Scalper Starting...{RST}", flush=True)
     load_memes(); ex.load_markets()
-    pos = resume(); lows, hist, watch, alt, rt = {}, {}, {}, {}, time.time()
+    pos = resume(); lows, hist, watch, alt, sold_at, rt = {}, {}, {}, {}, {}, time.time()
     while True:
         try:
             if time.time() - rt > 900: ex.load_markets(True); rt = time.time()
@@ -114,11 +114,29 @@ def run():
                     if sell_qty > 0:
                         ex.create_market_sell_order(s, sell_qty)
                         print(f"{CYN}[{ts()}] SOLD {s} ({sell_qty}) at +{pnl:.2f}%!{RST}", flush=True)
+                    alt[s] = time.time()
+                    sold_at[s] = {'p': cp, 'low': cp, 't': time.time()}
                     del pos[s]
             for s, d in ex.fetch_tickers().items():
                 if not s.endswith('/USDT') or s in pos or not clean(s): continue
-                p, chg, vol = d.get('last'), d.get('percentage'), d.get('quoteVolume')
+                p, chg, vol, low24 = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low')
                 if not p or vol is None: continue
+                if s in sold_at:
+                    sa = sold_at[s]
+                    if time.time() - sa['t'] > 7200: del sold_at[s]
+                    else:
+                        if p < sa['low']: sa['low'] = p
+                        drop_from_sell = ((sa['p'] - p) / sa['p']) * 100
+                        if drop_from_sell >= 10.0 and p >= sa['low'] * 1.006:
+                            del sold_at[s]; alt[s] = time.time()
+                            fu = ex.fetch_balance().get('USDT',{}).get('free',0)
+                            res = sum(USDT_AMT for k in pos.values() if not k['dca'])
+                            if fu >= USDT_AMT + res:
+                                print(f"{GRN}[{ts()}] [RE-ENTRY -10% DIP] {s} @ {p} (Sold @ {sa['p']}){RST}", flush=True)
+                                ap, fl, sp = buy_lim(s, p, USDT_AMT)
+                                if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False}
+                        continue
+                if time.time() - alt.get(s, 0) <= 7200: continue
                 if s in watch:
                     pw = watch[s]
                     if time.time() - pw['t'] > 900: del watch[s]; continue
@@ -135,22 +153,18 @@ def run():
                         fu = ex.fetch_balance().get('USDT',{}).get('free',0)
                         res = sum(USDT_AMT for k in pos.values() if not k['dca'])
                         if fu >= USDT_AMT + res:
-                            print(f"{GRN}[{ts()}] [SCALP BUY] {s} @ {p} (15m Trend OK){RST}", flush=True)
+                            print(f"{GRN}[{ts()}] [SCALP BUY] {s} @ {p} (Safe Zone){RST}", flush=True)
                             ap, fl, sp = buy_lim(s, p, USDT_AMT)
                             if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False}
-                        else: print(f"{GRN}[{ts()}] [SCALP SIGNAL] {s} @ {p} (15m OK) - Busy{RST}", flush=True)
+                        else: print(f"{GRN}[{ts()}] [SCALP SIGNAL] {s} @ {p} (Safe Zone) - Busy{RST}", flush=True)
                     continue
+                if low24 and low24 > 0 and p > low24 * 1.20: continue
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if s not in lows or p < lows[s]: lows[s] = p; continue
-                    if ((p-lows[s])/lows[s])*100 >= 5.0 and surge_ok(s) and time.time()-alt.get(s,0)>480:
+                    if ((p-lows[s])/lows[s])*100 >= 5.0 and surge_ok(s):
                         watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (Cap:{p}) -> Wait dip{RST}", flush=True)
                 if vol <= 75000 and s not in watch:
                     hl = hist.setdefault(s, deque(maxlen=30)); hl.append((p, vol))
                     op, ov = next(iter(hl))
                     p5 = ((p-op)/op)*100
-                    if 4.0 <= p5 <= 11.0 and (vol-ov) >= 200 and surge_ok(s) and time.time()-alt.get(s,0)>480:
-                        watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (+{p5:.1f}%, Cap:{p}) -> Wait dip{RST}", flush=True)
-            time.sleep(10)
-        except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True); time.sleep(5)
-
-if __name__ == '__main__': run()
+                    if 4.0 <= p5 <= 11.0 and (vol-ov) >= 200 and surge_ok(s):
