@@ -1,9 +1,11 @@
 name: Run Gate Bot 24/7
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '15 * * * *'
 concurrency:
   group: gate-bot-single-instance
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 permissions:
   actions: write
   contents: read
