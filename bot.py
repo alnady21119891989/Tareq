@@ -4,7 +4,7 @@ from collections import deque
 import ccxt
 
 ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.environ.get('GATE_SECRET_KEY', ''), 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
-USDT_AMT, IGNORE = 12.2, {'USDT', 'GT', 'SNFT1'}
+USDT_AMT, IGNORE = 10.5, {'USDT', 'GT', 'SNFT1'}
 BAD_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/')
 BAD_KW = ('DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','WOLF','LOBO','RUNE','PUP','DOG','APE','MONKEY','PIG','FOX','DUCK','FUN','WIN','BET','DICE','CASINO','ROLL','POKER','LOTTO','CHZ','SANTOS','LAZIO','PORTO','BAR','PSG','JUV','AAVE','COMP','MKR','CRV','LQTY','RDNT','ALPACA','XVS','SNX','DYDX','GMX','PERP','LEND','YFI','SUSHI','UNI','CAKE','BAL','KAVA','JST','SUN','SPELL','TRU','ENA','ETHFI','MORPHO','LOAN','BORROW')
 MEMES = set(BAD_KW)
@@ -40,11 +40,11 @@ def surge_ok(sym):
         if not ob['bids'] or not ob['asks']: return False
         bid, _ = next(iter(ob['bids']))
         ask, _ = next(iter(ob['asks']))
-        if ((ask-bid)/bid)*100 > 4.0 or sum(p*q for p,q in ob['bids']) < 120: return False
+        if ((ask-bid)/bid)*100 > 4.0 or sum(p*q for p,q in ob['bids']) < 100: return False
         tr = ex.fetch_trades(sym, limit=25); ms = time.time()*1000
         buys = sum(t['cost'] for t in tr if t['side']=='buy' and (ms-t['timestamp'])<=300000)
         sells = sum(t['cost'] for t in tr if t['side']=='sell' and (ms-t['timestamp'])<=300000)
-        return buys >= 150 and buys > sells
+        return buys >= 120 and buys > sells
     except Exception: return False
 
 def buy_lim(sym, p, usdt):
@@ -74,13 +74,13 @@ def resume():
                     cost += t['cost']; qty += t['amount']
                     if qty >= amt * 0.98: break
                 avg_c = (cost / qty) if qty > 0 else cp
-                pos[sym] = {'entry': avg_c, 'amt': amt, 'rem': 0.0, 'dca': cost > 16.0}
+                pos[sym] = {'entry': avg_c, 'amt': amt, 'rem': 0.0, 'dca': cost > 15.0}
                 print(f"{CYN}[{ts()}] Resumed {sym} | TrueAvg:{avg_c:.7f} | Cost:{cost:.2f}$ | DCA:{pos[sym]['dca']}{RST}", flush=True)
     except Exception: pass
     return pos
 
 def run():
-    print(f"{CYN}[{ts()}] Fee-Safe Bounce Radar (+8% / +20% Targets) Starting...{RST}", flush=True)
+    print(f"{CYN}[{ts()}] High-Frequency Scalper Radar (+6.5% / +16% Targets) Starting...{RST}", flush=True)
     load_memes(); ex.load_markets()
     pos = resume(); lows, hist, watch, alt, rt = {}, {}, {}, {}, time.time()
     while True:
@@ -88,14 +88,14 @@ def run():
             if time.time() - rt > 900: ex.load_markets(True); rt = time.time()
             for s in list(pos.keys()):
                 x = pos[s]; cp = ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry'])/x['entry'])*100
-                tgt = 20.0 if x['dca'] else 8.0
+                tgt = 16.0 if x['dca'] else 6.5
                 print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | PnL:{pnl:.2f}% | Tgt:+{tgt}%", flush=True)
                 if x['rem'] >= 2.0 and pnl <= -2.0:
                     _, ta, ts_val = buy_lim(s, cp, x['rem'])
-                    if ta > 0: x['entry'] = ((x['entry']*x['amt'])+ts_val)/(x['amt']+ta); x['amt']=ta; x['rem']=0.0
+                    if ta > 0: x['entry'] = ((x['entry']*x['amt'])+ts_val)/(x['amt']+ta); x['amt']+=ta; x['rem']=0.0
                 if not x['dca'] and pnl <= -10.0 and ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
                     _, da, ds = buy_lim(s, cp, USDT_AMT)
-                    if da > 0: x['entry'] = ((x['entry']*x['amt'])+ds)/(x['amt']+da); x['amt']=da; x['dca']=True; x['rem']=0.0
+                    if da > 0: x['entry'] = ((x['entry']*x['amt'])+ds)/(x['amt']+da); x['amt']+=da; x['dca']=True; x['rem']=0.0
                 if pnl >= tgt:
                     base_c, _, _ = s.partition('/')
                     sell_qty = ex.fetch_balance().get(base_c, {}).get('free', 0)
@@ -115,28 +115,28 @@ def run():
                     if dip > 6.5: del watch[s]; continue
                     if 2.0 <= dip <= 5.5 and p <= pw['cap']:
                         if pw['low'] is None or p < pw['low']: pw['low'] = p; continue
-                    if pw['low'] is not None and p >= pw['low'] * 1.006 and p <= pw['cap']:
+                    if pw['low'] is not None and p >= pw['low'] * 1.005 and p <= pw['cap']:
                         del watch[s]; alt[s] = time.time()
                         fu = ex.fetch_balance().get('USDT',{}).get('free',0)
                         res = sum(USDT_AMT for k in pos.values() if not k['dca'])
                         if fu >= USDT_AMT + res:
-                            print(f"{GRN}[{ts()}] [BOUNCE BUY] {s} @ {p} (Low:{pw['low']} <= Cap:{pw['cap']}){RST}", flush=True)
+                            print(f"{GRN}[{ts()}] [SCALP BUY] {s} @ {p} (Low:{pw['low']} -> +0.5% bounce){RST}", flush=True)
                             ap, fl, sp = buy_lim(s, p, USDT_AMT)
                             if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False}
-                        else: print(f"{GRN}[{ts()}] [BOUNCE SIGNAL] {s} @ {p} (Low:{pw['low']}) - Busy{RST}", flush=True)
+                        else: print(f"{GRN}[{ts()}] [SCALP SIGNAL] {s} @ {p} (Low:{pw['low']}) - Busy{RST}", flush=True)
                     continue
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if s not in lows or p < lows[s]: lows[s] = p; continue
-                    if ((p-lows[s])/lows[s])*100 >= 6.0 and surge_ok(s) and time.time()-alt.get(s,0)>600:
+                    if ((p-lows[s])/lows[s])*100 >= 5.0 and surge_ok(s) and time.time()-alt.get(s,0)>480:
                         watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (Cap:{p}) -> Wait dip{RST}", flush=True)
-                if vol <= 50000 and s not in watch:
+                if vol <= 75000 and s not in watch:
                     hl = hist.setdefault(s, deque(maxlen=30)); hl.append((p, vol))
                     op, ov = next(iter(hl))
                     p5 = ((p-op)/op)*100
-                    if 5.0 <= p5 <= 11.0 and (vol-ov) >= 250 and surge_ok(s) and time.time()-alt.get(s,0)>600:
+                    if 4.0 <= p5 <= 11.0 and (vol-ov) >= 200 and surge_ok(s) and time.time()-alt.get(s,0)>480:
                         watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (+{p5:.1f}%, Cap:{p}) -> Wait dip{RST}", flush=True)
             time.sleep(10)
         except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True); time.sleep(5)
 
 if __name__ == '__main__': run()
-    
+        
