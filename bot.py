@@ -77,7 +77,7 @@ def resume():
     return pos
 
 def run():
-    print(f"{CYN}[{ts()}] 30m-Base Capped Bounce Radar Starting...{RST}", flush=True)
+    print(f"{CYN}[{ts()}] Balanced 30m-Base Bounce Radar Starting...{RST}", flush=True)
     load_memes(); ex.load_markets()
     pos = resume(); lows, hist, watch, alt, rt = {}, {}, {}, {}, time.time()
     while True:
@@ -108,9 +108,9 @@ def run():
                     if p > pw['pk'] and pw['low'] is None: pw['pk'] = p; continue
                     dip = ((pw['pk'] - p)/pw['pk'])*100
                     if dip > 6.5: del watch[s]; continue
-                    if 2.5 <= dip <= 5.5 and p <= pw['cap']:
+                    if 2.0 <= dip <= 5.5 and p <= pw['cap']:
                         if pw['low'] is None or p < pw['low']: pw['low'] = p; continue
-                    if pw['low'] is not None and p >= pw['low'] * 1.01 and p <= pw['cap']:
+                    if pw['low'] is not None and p >= pw['low'] * 1.006 and p <= pw['cap']:
                         del watch[s]; alt[s] = time.time()
                         fu = ex.fetch_balance().get('USDT',{}).get('free',0)
                         res = sum(USDT_AMT for k in pos.values() if not k['dca'])
@@ -123,7 +123,7 @@ def run():
                 if chg is not None and -99.0 <= chg <= -70.0:
                     if s not in lows or p < lows[s]: lows[s] = p; continue
                     if ((p-lows[s])/lows[s])*100 >= 6.0 and surge_ok(s) and time.time()-alt.get(s,0)>600:
-                        cap_p = lows[s] * 1.045
+                        cap_p = lows[s] * 1.065
                         watch[s] = {'pk': p, 'cap': cap_p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (MaxBuy:{cap_p:.6f}) -> Wait dip{RST}", flush=True)
                 if vol <= 50000 and s not in watch:
                     recent_5m = [(tp, tv) for tt, tp, tv in hl if time.time() - tt <= 300]
@@ -131,10 +131,10 @@ def run():
                         op, ov = next(iter(recent_5m))
                         p5 = ((p-op)/op)*100
                         if 5.0 <= p5 <= 11.0 and (vol-ov) >= 250 and surge_ok(s) and time.time()-alt.get(s,0)>600:
-                            cap_p = base_low * 1.045
+                            cap_p = base_low * 1.065
                             watch[s] = {'pk': p, 'cap': cap_p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (+{p5:.1f}%, MaxBuy:{cap_p:.6f}) -> Wait dip{RST}", flush=True)
             time.sleep(10)
         except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True); time.sleep(5)
 
 if __name__ == '__main__': run()
-                        
+                                     
