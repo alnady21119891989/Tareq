@@ -64,7 +64,7 @@ def buy_lim(sym, p, usdt):
         return avg, ex.fetch_balance().get(sym.split('/')[0], {}).get('free', f * 0.997), f * avg
     ex.cancel_order(o['id'], sym); return None, 0, 0
 
-print(f"{CYN}[{ts()}] Trailing-Profit Rocket Radar Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] Early-Pump (+2.5%/3m) Trailing Radar Starting...{RST}", flush=True)
 ex.load_markets()
 pos, lows, hist, watch, alt, sold_mem, rt = {}, {}, {}, {}, {}, {}, time.time()
 try:
@@ -120,36 +120,36 @@ def step():
         if time.time() - alt.get(s, 0) <= 7200: continue
         if s in watch:
             pw = watch[s]
-            if time.time() - pw['t'] > 900: del watch[s]; continue
+            if time.time() - pw['t'] > 600: del watch[s]; continue
             if p > pw['pk'] and pw['low'] is None: pw['pk'] = p; continue
             dip = ((pw['pk'] - p)/pw['pk'])*100
-            if dip > 6.5: del watch[s]; continue
-            if 2.0 <= dip <= 5.5 and p <= pw['cap']:
+            if dip > 6.0: del watch[s]; continue
+            if 1.5 <= dip <= 5.0 and p <= pw['cap']:
                 if pw['low'] is None or p < pw['low']: pw['low'] = p; continue
-            if pw['low'] is not None and p >= pw['low'] * 1.005 and p <= pw['cap']:
+            if pw['low'] is not None and p >= pw['low'] * 1.004 and p <= pw['cap']:
                 del watch[s]; alt[s] = time.time()
                 if not trend_15m_ok(s, p): print(f"{RED}[{ts()}] [SKIP 15m] {s} @ {p}{RST}", flush=True); continue
                 res = USDT_AMT if any(not k['dca'] for k in pos.values()) else 0.0
                 if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + res:
-                    print(f"{GRN}[{ts()}] [SCALP BUY] {s} @ {p}{RST}", flush=True)
+                    print(f"{GRN}[{ts()}] [EARLY PUMP BUY] {s} @ {p}{RST}", flush=True)
                     ap, fl, sp = buy_lim(s, p, USDT_AMT)
                     if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False, 'pk_pnl': 0.0}
-                else: print(f"{GRN}[{ts()}] [SCALP SIGNAL] {s} @ {p} - Busy{RST}", flush=True)
+                else: print(f"{GRN}[{ts()}] [EARLY PUMP SIGNAL] {s} @ {p} - Busy{RST}", flush=True)
             continue
         if low24 and low24 > 0 and p > low24 * 1.20: continue
         if chg is not None and -99.0 <= chg <= -70.0:
             if s not in lows or p < lows[s]: lows[s] = p; continue
-            if ((p-lows[s])/lows[s])*100 >= 5.0 and surge_ok(s):
-                watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} -> Wait dip{RST}", flush=True)
+            if ((p-lows[s])/lows[s])*100 >= 4.0 and surge_ok(s):
+                watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [EARLY SURGE] {s} @ {p} -> Wait dip{RST}", flush=True)
         if vol <= 75000 and s not in watch:
-            hl = hist.setdefault(s, deque(maxlen=30)); hl.append((p, vol))
+            hl = hist.setdefault(s, deque(maxlen=18)); hl.append((p, vol))
             op, ov = hl[0]
-            p5 = ((p-op)/op)*100
-            if 4.0 <= p5 <= 11.0 and (vol-ov) >= 200 and surge_ok(s):
-                watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (+{p5:.1f}%) -> Wait dip{RST}", flush=True)
+            p3 = ((p-op)/op)*100
+            if 2.5 <= p3 <= 9.0 and (vol-ov) >= 150 and surge_ok(s):
+                watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [EARLY SURGE] {s} @ {p} (+{p3:.1f}%) -> Wait dip{RST}", flush=True)
 
 while True:
     try: step()
     except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True)
     time.sleep(10)
-            
+        
