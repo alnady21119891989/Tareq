@@ -30,18 +30,21 @@ def clean(sym):
         return m.get('active', True)
     except Exception: return True
 
-def bottom_15m_ok(sym, p):
+def candle_ok(sym, p, mode):
     try:
-        c = ex.fetch_ohlcv(sym, '15m', limit=5)
-        if len(c) < 3: return True
+        c = ex.fetch_ohlcv(sym, '15m', limit=6)
+        if len(c) < 4: return True
         co, ch, cl, cc = c[-1][1], c[-1][2], c[-1][3], c[-1][4]
         po, pc = c[-2][1], c[-2][4]
-        if cc < co and pc < po: return False
         if (ch - max(co, cc)) > abs(cc - co) * 1.2: return False
-        return p >= co and ((p - co) / co) * 100 <= 3.0
+        if mode == 'BOT':
+            if cc < co and pc < po: return False
+            return p >= co and ((p - co) / co) * 100 <= 3.0
+        avg_6 = sum(x[4] for x in c) / len(c)
+        return p >= avg_6 and p >= co and ((p - co) / co) * 100 <= 3.5
     except Exception: return True
 
-def buy_flow_ok(sym):
+def flow_ok(sym):
     try:
         ob = ex.fetch_order_book(sym, limit=5)
         if not ob['bids'] or not ob['asks']: return False
@@ -50,7 +53,7 @@ def buy_flow_ok(sym):
         tr = ex.fetch_trades(sym, limit=25); ms = time.time()*1000
         buys = sum(t['cost'] for t in tr if t['side']=='buy' and (ms-t['timestamp'])<=300000)
         sells = sum(t['cost'] for t in tr if t['side']=='sell' and (ms-t['timestamp'])<=300000)
-        return buys >= 200 and buys > sells * 1.4
+        return buys >= 200 and buys > sells * 1.35
     except Exception: return False
 
 def buy_lim(sym, p, usdt):
@@ -63,9 +66,9 @@ def buy_lim(sym, p, usdt):
         return avg, ex.fetch_balance().get(sym.split('/')[0], {}).get('free', f * 0.997), f * avg
     ex.cancel_order(o['id'], sym); return None, 0, 0
 
-print(f"{CYN}[{ts()}] True Bottom-Catcher $20 Radar Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] Dual-Engine (Bottom + Uptrend Pullback) $20 Radar Starting...{RST}", flush=True)
 ex.load_markets()
-pos, bots, alt, sold_mem, rt = {}, {}, {}, {}, time.time()
+pos, bots, ups, alt, sold_mem, rt = {}, {}, {}, {}, {}, time.time()
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
         if c not in IGNORE and amt > 0 and f"{c}/USDT" in ex.markets:
@@ -102,38 +105,52 @@ def step():
     for s, d in ex.fetch_tickers().items():
         if not s.endswith('/USDT') or s in pos or not clean(s): continue
         p, chg, vol, low24 = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low')
-        if not p or vol is None or not low24 or low24 <= 0: continue
+        if not p or vol is None or not low24 or low24 <= 0 or chg is None: continue
         if s in sold_mem:
             sm = sold_mem[s]
             if time.time() - sm['t'] > 7200: del sold_mem[s]
             elif p <= sm['p'] * 0.90:
                 if sm['low'] is None or p < sm['low']: sm['low'] = p
-                elif p >= sm['low'] * 1.008 and bottom_15m_ok(s, p):
+                elif p >= sm['low'] * 1.008 and candle_ok(s, p, 'BOT'):
                     del sold_mem[s]; alt[s] = time.time()
                     res = USDT_AMT if any(not k['dca'] for k in pos.values()) else 0.0
                     if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + res:
-                        print(f"{GRN}[{ts()}] [RE-ENTRY BOTTOM] {s} @ {p}{RST}", flush=True)
+                        print(f"{GRN}[{ts()}] [RE-ENTRY -10%] {s} @ {p}{RST}", flush=True)
                         ap, fl, sp = buy_lim(s, p, USDT_AMT)
                         if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False, 'pk_pnl': 0.0}
             continue
-        if time.time() - alt.get(s, 0) <= 7200: continue
-        if not (20000 <= vol <= 250000): continue
-        if chg is not None and -25.0 <= chg <= -5.0 and p <= low24 * 1.04:
-            if s not in bots or p < bots[s]['low']:
-                bots[s] = {'low': p, 't': time.time()}; continue
-            bounce = ((p - bots[s]['low']) / bots[s]['low']) * 100
-            if 0.8 <= bounce <= 2.2 and (time.time() - bots[s]['t']) <= 900:
+        if time.time() - alt.get(s, 0) <= 7200 or not (20000 <= vol <= 250000): continue
+        if -25.0 <= chg <= -5.0 and p <= low24 * 1.04:
+            if s not in bots or p < bots[s]['low']: bots[s] = {'low': p, 't': time.time()}; continue
+            bnc = ((p - bots[s]['low']) / bots[s]['low']) * 100
+            if 0.8 <= bnc <= 2.2 and (time.time() - bots[s]['t']) <= 900:
                 del bots[s]; alt[s] = time.time()
-                if bottom_15m_ok(s, p) and buy_flow_ok(s):
+                if candle_ok(s, p, 'BOT') and flow_ok(s):
                     res = USDT_AMT if any(not k['dca'] for k in pos.values()) else 0.0
                     if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + res:
-                        print(f"{GRN}[{ts()}] [BOTTOM BUY] {s} @ {p} (+{bounce:.1f}% from 24h Low){RST}", flush=True)
+                        print(f"{GRN}[{ts()}] [BOTTOM BUY] {s} @ {p} (+{bnc:.1f}%){RST}", flush=True)
                         ap, fl, sp = buy_lim(s, p, USDT_AMT)
                         if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False, 'pk_pnl': 0.0}
                     else: print(f"{GRN}[{ts()}] [BOTTOM SIGNAL] {s} @ {p} - Busy{RST}", flush=True)
-    time.sleep(10)
+        elif 2.0 <= chg <= 12.0 and p <= low24 * 1.15:
+            if s not in ups or (p > ups[s]['pk'] and ups[s]['low'] is None): ups[s] = {'pk': p, 'low': None, 't': time.time()}; continue
+            if (time.time() - ups[s]['t']) > 900: del ups[s]; continue
+            dip = ((ups[s]['pk'] - p) / ups[s]['pk']) * 100
+            if dip > 4.0: del ups[s]; continue
+            if 1.2 <= dip <= 3.2:
+                if ups[s]['low'] is None or p < ups[s]['low']: ups[s]['low'] = p; continue
+            if ups[s]['low'] is not None and p >= ups[s]['low'] * 1.004:
+                del ups[s]; alt[s] = time.time()
+                if candle_ok(s, p, 'UP') and flow_ok(s):
+                    res = USDT_AMT if any(not k['dca'] for k in pos.values()) else 0.0
+                    if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + res:
+                        print(f"{GRN}[{ts()}] [UPTREND PULLBACK BUY] {s} @ {p}{RST}", flush=True)
+                        ap, fl, sp = buy_lim(s, p, USDT_AMT)
+                        if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False, 'pk_pnl': 0.0}
+                    else: print(f"{GRN}[{ts()}] [UPTREND SIGNAL] {s} @ {p} - Busy{RST}", flush=True)
 
 while True:
     try: step()
     except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True)
     time.sleep(10)
+                                 
