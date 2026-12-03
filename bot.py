@@ -37,8 +37,10 @@ def trend_15m_ok(sym, p):
         if len(c) < 4: return True
         if p < (sum(x[4] for x in c) / len(c)): return False
         if c[-2][1] > 0 and ((c[-2][4] - c[-2][1]) / c[-2][1]) * 100 <= -3.5: return False
-        if c[-1][1] > 0 and ((p - c[-1][1]) / c[-1][1]) * 100 > 4.0: return False
-        if c[-1][2] > c[-1][3] and (p - c[-1][3]) / (c[-1][2] - c[-1][3]) > 0.65: return False
+        co, ch, cl, cc = c[-1][1], c[-1][2], c[-1][3], c[-1][4]
+        if co > 0 and ((p - co) / co) * 100 > 4.0: return False
+        if ch > cl and (p - cl) / (ch - cl) > 0.65: return False
+        if (ch - max(co, cc)) > abs(cc - co): return False
         return True
     except Exception: return True
 
@@ -47,11 +49,11 @@ def surge_ok(sym):
         ob = ex.fetch_order_book(sym, limit=5)
         if not ob['bids'] or not ob['asks']: return False
         bid, ask = ob['bids'][0][0], ob['asks'][0][0]
-        if ((ask-bid)/bid)*100 > 4.0 or sum(p*q for p,q in ob['bids']) < 100: return False
+        if ((ask-bid)/bid)*100 > 3.5 or sum(p*q for p,q in ob['bids']) < 150: return False
         tr = ex.fetch_trades(sym, limit=25); ms = time.time()*1000
         buys = sum(t['cost'] for t in tr if t['side']=='buy' and (ms-t['timestamp'])<=300000)
         sells = sum(t['cost'] for t in tr if t['side']=='sell' and (ms-t['timestamp'])<=300000)
-        return buys >= 120 and buys > sells
+        return buys >= 200 and buys > sells * 1.3
     except Exception: return False
 
 def buy_lim(sym, p, usdt):
@@ -64,7 +66,7 @@ def buy_lim(sym, p, usdt):
         return avg, ex.fetch_balance().get(sym.split('/')[0], {}).get('free', f * 0.997), f * avg
     ex.cancel_order(o['id'], sym); return None, 0, 0
 
-print(f"{CYN}[{ts()}] $20 Early-Pump (+6% / +10% Trailing) Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] Anti-Wick & Liquid Early-Pump $20 Radar Starting...{RST}", flush=True)
 ex.load_markets()
 pos, lows, hist, watch, alt, sold_mem, rt = {}, {}, {}, {}, {}, {}, time.time()
 try:
@@ -111,7 +113,7 @@ def step():
                 if sm['low'] is None or p < sm['low']: sm['low'] = p
                 elif p >= sm['low'] * 1.006 and trend_15m_ok(s, p):
                     del sold_mem[s]; alt[s] = time.time()
-                    res = sum(USDT_AMT for k in pos.values() if not k['dca'])
+                    res = USDT_AMT if any(not k['dca'] for k in pos.values()) else 0.0
                     if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + res:
                         print(f"{GRN}[{ts()}] [RE-ENTRY -10%] {s} @ {p}{RST}", flush=True)
                         ap, fl, sp = buy_lim(s, p, USDT_AMT)
@@ -124,32 +126,31 @@ def step():
             if p > pw['pk'] and pw['low'] is None: pw['pk'] = p; continue
             dip = ((pw['pk'] - p)/pw['pk'])*100
             if dip > 6.0: del watch[s]; continue
-            if 1.5 <= dip <= 5.0 and p <= pw['cap']:
+            if 1.0 <= dip <= 4.5 and p <= pw['cap']:
                 if pw['low'] is None or p < pw['low']: pw['low'] = p; continue
-            if pw['low'] is not None and p >= pw['low'] * 1.004 and p <= pw['cap']:
+            if pw['low'] is not None and p >= pw['low'] * 1.003 and p <= pw['cap']:
                 del watch[s]; alt[s] = time.time()
-                if not trend_15m_ok(s, p): print(f"{RED}[{ts()}] [SKIP 15m] {s} @ {p}{RST}", flush=True); continue
-                res = sum(USDT_AMT for k in pos.values() if not k['dca'])
+                if not trend_15m_ok(s, p): print(f"{RED}[{ts()}] [SKIP 15m/WICK] {s} @ {p}{RST}", flush=True); continue
+                res = USDT_AMT if any(not k['dca'] for k in pos.values()) else 0.0
                 if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + res:
-                    print(f"{GRN}[{ts()}] [EARLY PUMP BUY] {s} @ {p}{RST}", flush=True)
+                    print(f"{GRN}[{ts()}] [EARLY BUY] {s} @ {p}{RST}", flush=True)
                     ap, fl, sp = buy_lim(s, p, USDT_AMT)
                     if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'rem': max(0.0, USDT_AMT-sp), 'dca': False, 'pk_pnl': 0.0}
-                else: print(f"{GRN}[{ts()}] [EARLY PUMP SIGNAL] {s} @ {p} - Busy{RST}", flush=True)
+                else: print(f"{GRN}[{ts()}] [EARLY SIGNAL] {s} @ {p} - Busy{RST}", flush=True)
             continue
         if low24 and low24 > 0 and p > low24 * 1.20: continue
         if chg is not None and -99.0 <= chg <= -70.0:
             if s not in lows or p < lows[s]: lows[s] = p; continue
             if ((p-lows[s])/lows[s])*100 >= 4.0 and surge_ok(s):
                 watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} -> Wait dip{RST}", flush=True)
-        if vol <= 75000 and s not in watch:
-            hl = hist.setdefault(s, deque(maxlen=18)); hl.append((p, vol))
+        if 15000 <= vol <= 120000 and s not in watch:
+            hl = hist.setdefault(s, deque(maxlen=12)); hl.append((p, vol))
             op, ov = hl[0]
-            p3 = ((p-op)/op)*100
-            if 2.5 <= p3 <= 9.0 and (vol-ov) >= 150 and surge_ok(s):
-                watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [SURGE] {s} @ {p} (+{p3:.1f}%) -> Wait dip{RST}", flush=True)
+            p2 = ((p-op)/op)*100
+            if 1.5 <= p2 <= 7.0 and (vol-ov) >= 250 and surge_ok(s):
+                watch[s] = {'pk': p, 'cap': p, 'low': None, 't': time.time()}; print(f"{YEL}[{ts()}] [EARLY SURGE] {s} @ {p} (+{p2:.1f}%) -> Wait dip{RST}", flush=True)
 
 while True:
     try: step()
     except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True)
     time.sleep(10)
-                
