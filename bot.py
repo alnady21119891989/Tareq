@@ -6,8 +6,7 @@ import ccxt
 ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.environ.get('GATE_SECRET_KEY', ''), 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 USDT_AMT, IGNORE = 12.0, {'USDT', 'GT', 'SNFT1'}
 BAD_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/')
-MAJORS = ('BTC','ETH','SOL','XRP','BNB','ADA','AVAX','DOT','LINK','TRX','TON','LTC','BCH','XLM','SUI','APT','NEAR','ICP','ATOM','ETC','FIL','HBAR','VET','ARB','OP','TIA','INJ','SEI','STX','IMX','ALGO','FTM','RENDER','FET','TAO','PEPE','DOGE','SHIB')
-BAD_KW = MAJORS + ('FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','WOLF','LOBO','RUNE','PUP','DOG','APE','MONKEY','PIG','FOX','DUCK','MYRO','FUN','WIN','BET','DICE','CASINO','ROLL','POKER','LOTTO','CHZ','SANTOS','LAZIO','PORTO','BAR','PSG','JUV','AAVE','COMP','MKR','CRV','LQTY','RDNT','ALPACA','XVS','SNX','DYDX','GMX','PERP','LEND','YFI','SUSHI','UNI','CAKE','BAL','KAVA','JST','SUN','SPELL','TRU','ENA','ETHFI','MORPHO','LOAN','BORROW','STOCK','EQUITY','XSTOCK','TSLA','AAPL','NVDA','MSFT','AMZN','GOOGL','META','NFLX','AMD','INTC','COIN','MSTR','HOOD','GME','AMC','SPY','QQQ','DIA','IWM','ARKK','BABA','NIO','PLTR','UBER','DIS','BA','JPM','GS','V','MA','WMT','KO','MCD','NKE','PFE','JNJ','XOM','CVX','GOLD','SLV','OIL','SPX','NDX','NAS100','US30')
+BAD_KW = ('BTC','ETH','SOL','XRP','BNB','ADA','AVAX','DOT','LINK','TRX','TON','LTC','BCH','XLM','SUI','APT','NEAR','ICP','ATOM','ETC','FIL','HBAR','VET','ARB','OP','TIA','INJ','SEI','STX','IMX','ALGO','FTM','RENDER','FET','TAO','DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','WOLF','LOBO','RUNE','PUP','DOG','APE','MONKEY','PIG','FOX','DUCK','MYRO','FUN','WIN','BET','DICE','CASINO','ROLL','POKER','LOTTO','CHZ','SANTOS','LAZIO','PORTO','BAR','PSG','JUV','AAVE','COMP','MKR','CRV','LQTY','RDNT','ALPACA','XVS','SNX','DYDX','GMX','PERP','LEND','YFI','SUSHI','UNI','CAKE','BAL','KAVA','JST','SUN','SPELL','TRU','ENA','ETHFI','MORPHO','LOAN','BORROW','STOCK','EQUITY','XSTOCK','TSLA','AAPL','NVDA','MSFT','AMZN','GOOGL','META','NFLX','AMD','INTC','COIN','MSTR','HOOD','GME','AMC','SPY','QQQ','DIA','IWM','ARKK','BABA','NIO','PLTR','UBER','DIS','BA','JPM','GS','V','MA','WMT','KO','MCD','NKE','PFE','JNJ','XOM','CVX','GOLD','SLV','OIL','SPX','NDX','NAS100','US30')
 MEMES = set(BAD_KW)
 YEL, GRN, CYN, RED, RST = '\033[1;33m', '\033[1;32m', '\033[1;36m', '\033[1;31m', '\033[0m'
 
@@ -106,7 +105,7 @@ def step():
             if sq > 0:
                 ex.create_market_sell_order(s, float(ex.amount_to_precision(s, sq)))
                 wins += 1
-                print(f"{CYN}[{ts()}] =========================================\n✅🏆 [REAL WIN #{wins}] {s} | Buy:{x['entry']:.7f} -> Sell:{cp} | Profit:+{pnl:.2f}%!\n========================================={RST}", flush=True)
+                print(f"{CYN}[{ts()}] ✅🏆 [REAL WIN #{wins}] {s} | Buy:{x['entry']:.7f} -> Sell:{cp} | Profit:+{pnl:.2f}%!{RST}", flush=True)
             alt[s] = time.time(); del pos[s]
     tickers = ex.fetch_tickers()
     for s in list(sim.keys()):
@@ -114,7 +113,7 @@ def step():
             cp = tickers[s]['last']; spnl = ((cp - sim[s]['p']) / sim[s]['p']) * 100
             if spnl >= 4.0:
                 wins += 1
-                print(f"{CYN}[{ts()}] =========================================\n🎯✅ [SIGNAL WIN #{wins}] {s} وصلت الهدف! Buy:{sim[s]['p']:.7f} -> Now:{cp} (+{spnl:.2f}%)\n========================================={RST}", flush=True)
+                print(f"{CYN}[{ts()}] 🎯✅ [SIGNAL WIN #{wins}] {s} وصلت الهدف! Buy:{sim[s]['p']:.7f} -> Now:{cp} (+{spnl:.2f}%){RST}", flush=True)
                 del sim[s]
             elif time.time() - sim[s]['t'] > 14400: del sim[s]
     for s, d in tickers.items():
@@ -145,3 +144,6 @@ def step():
 
 while True:
     try: step()
+    except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True)
+    time.sleep(10)
+        
