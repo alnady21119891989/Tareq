@@ -51,11 +51,11 @@ def elite_score(sym, p, p2, mode):
         ob = ex.fetch_order_book(sym, limit=5)
         if not ob['bids'] or not ob['asks']: return 0
         bid, ask = ob['bids'][0][0], ob['asks'][0][0]
-        if ((ask - bid) / bid) * 100 > 1.0 or sum(x * y for x, y in ob['bids']) < 500: return 0
+        if ((ask - bid) / bid) * 100 > 1.2 or sum(x * y for x, y in ob['bids']) < 350: return 0
         tr = ex.fetch_trades(sym, limit=45); ms = time.time() * 1000
         buys = sum(t['cost'] for t in tr if t['side'] == 'buy' and (ms - t['timestamp']) <= 300000)
         sells = sum(t['cost'] for t in tr if t['side'] == 'sell' and (ms - t['timestamp']) <= 300000)
-        min_b = 800 if mode == 'BOT' else 600
+        min_b = 700 if mode == 'BOT' else 400
         if buys < min_b or buys < sells * 2.0: return 0
         ratio = buys / max(1.0, sells)
         return min(100, int(55 + min(20, ratio * 6) + min(15, (buys / min_b) * 8) + min(10, p2 * 2)))
@@ -71,7 +71,7 @@ def buy_lim(sym, p, usdt):
         return avg, ex.fetch_balance().get(sym.split('/')[0], {}).get('free', f * 0.997), f * avg
     ex.cancel_order(o['id'], sym); return None, 0, 0
 
-print(f"{CYN}[{ts()}] TOP-1 RANKED SNIPER (GT & Exchange Tokens Blocked) Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] TOP-1 RANKED SNIPER (15K-3M Liq | Score >= 85) Starting...{RST}", flush=True)
 ex.load_markets()
 pos, sim, bots, hist, alt, wins, rt = {}, {}, {}, {}, {}, 0, time.time()
 try:
@@ -122,11 +122,11 @@ def step():
     for s, d in tickers.items():
         if not s.endswith('/USDT') or s in pos or s in sim or not clean(s): continue
         p, chg, vol, low24, high24 = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low'), d.get('high')
-        if not p or vol is None or not (60000 <= vol <= 3000000) or not low24 or not high24 or low24 <= 0 or chg is None or p >= high24 * 0.988: continue
+        if not p or vol is None or not (15000 <= vol <= 3000000) or not low24 or not high24 or low24 <= 0 or chg is None or p >= high24 * 0.988: continue
         if time.time() - alt.get(s, 0) <= 1800: continue
         hl = hist.setdefault(s, deque(maxlen=12)); hl.append((p, vol))
         op, ov = hl[0]; p2 = ((p - op) / op) * 100
-        if 2.0 <= p2 <= 5.2 and (vol - ov) >= 600 and p <= low24 * 1.16:
+        if 2.0 <= p2 <= 5.2 and (vol - ov) >= 400 and p <= low24 * 1.16:
             cands.append((p2 * 10 + (vol - ov) / 200.0, s, p, p2, 'SURGE'))
         elif vol >= 300000 and -20.0 <= chg <= 4.0 and p <= low24 * 1.05:
             if s not in bots or p < bots[s]['low']: bots[s] = {'low': p, 't': time.time()}; continue
@@ -150,4 +150,3 @@ while True:
     try: step()
     except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True)
     time.sleep(10)
-                     
