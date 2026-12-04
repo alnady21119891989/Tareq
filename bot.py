@@ -39,14 +39,14 @@ def safe_zone_ok(sym, p, mode):
         ma20 = sum(closes) / len(closes)
         std = (sum((x - ma20) ** 2 for x in closes) / len(closes)) ** 0.5
         ub = ma20 + (2 * std)
-        if p >= ub * 0.996: return False
+        if p >= ub * 0.998: return False
         co, ch, cl, cc = c[-1][1], c[-1][2], c[-1][3], c[-1][4]
-        if (ch - max(co, cc)) > abs(cc - co) * 1.1: return False
+        if (ch - max(co, cc)) > abs(cc - co) * 1.25: return False
         lo4, hi4 = min(x[3] for x in c[-16:]), max(x[2] for x in c[-16:])
         if hi4 <= lo4: return False
         pos4 = (p - lo4) / (hi4 - lo4)
-        if mode == 'BOT': return pos4 <= 0.28 and p >= co
-        return pos4 <= 0.65 and p >= co and ((p - co) / co) * 100 <= 3.5
+        if mode == 'BOT': return pos4 <= 0.45 and p >= co
+        return pos4 <= 0.72 and p >= co and ((p - co) / co) * 100 <= 4.0
     except Exception: return False
 
 def flow_ok(sym, min_buy):
@@ -54,11 +54,11 @@ def flow_ok(sym, min_buy):
         ob = ex.fetch_order_book(sym, limit=5)
         if not ob['bids'] or not ob['asks']: return False
         bid, ask = ob['bids'][0][0], ob['asks'][0][0]
-        if ((ask-bid)/bid)*100 > 2.0 or sum(p*q for p,q in ob['bids']) < 250: return False
+        if ((ask-bid)/bid)*100 > 2.5 or sum(p*q for p,q in ob['bids']) < 100: return False
         tr = ex.fetch_trades(sym, limit=30); ms = time.time()*1000
         buys = sum(t['cost'] for t in tr if t['side']=='buy' and (ms-t['timestamp'])<=300000)
         sells = sum(t['cost'] for t in tr if t['side']=='sell' and (ms-t['timestamp'])<=300000)
-        return buys >= min_buy and buys > sells * 1.3
+        return buys >= min_buy and buys > sells * 1.15
     except Exception: return False
 
 def buy_lim(sym, p, usdt):
@@ -72,7 +72,7 @@ def buy_lim(sym, p, usdt):
         return avg, ex.fetch_balance().get(sym.split('/')[0], {}).get('free', f * 0.997), f * avg
     ex.cancel_order(o['id'], sym); return None, 0, 0
 
-print(f"{CYN}[{ts()}] Anti-Top 3-Radar Hunter ($12 x 6 Slots + Target Price) Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] Active 3-Radar Hunter ($12 x 6 Slots + Target Price) Starting...{RST}", flush=True)
 ex.load_markets()
 pos, bots, hist, alt, rt = {}, {}, {}, {}, time.time()
 try:
@@ -114,29 +114,30 @@ def step():
     for s, d in ex.fetch_tickers().items():
         if not s.endswith('/USDT') or s in pos or not clean(s): continue
         p, chg, vol, low24, high24 = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low'), d.get('high')
-        if not p or vol is None or vol < 15000 or not low24 or not high24 or low24 <= 0 or chg is None: continue
-        if p >= high24 * 0.992: continue
-        if time.time() - alt.get(s, 0) <= 1200: continue
+        if not p or vol is None or vol < 12000 or not low24 or not high24 or low24 <= 0 or chg is None: continue
+        if p >= high24 * 0.994: continue
+        if time.time() - alt.get(s, 0) <= 900: continue
         hl = hist.setdefault(s, deque(maxlen=12)); hl.append((p, vol))
         op, ov = hl[0]
         p2 = ((p - op) / op) * 100
         res = USDT_AMT if any(not k['dca'] for k in pos.values()) else 0.0
         tp_est = p * 1.04
-        if 15000 <= vol <= 2500000 and 1.6 <= p2 <= 6.0 and (vol - ov) >= 250 and p <= low24 * 1.18:
-            alt[s] = time.time()
-            if safe_zone_ok(s, p, 'SURGE') and flow_ok(s, 250):
+        if 12000 <= vol <= 3000000 and 1.2 <= p2 <= 6.5 and (vol - ov) >= 120 and p <= low24 * 1.22:
+            if safe_zone_ok(s, p, 'SURGE') and flow_ok(s, 100):
+                alt[s] = time.time()
                 if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + res:
                     ap, fl, _ = buy_lim(s, p, USDT_AMT)
                     if fl > 0:
                         pos[s] = {'entry': ap, 'amt': fl, 'dca': False, 'pk_pnl': 0.0}
                         print(f"{GRN}[{ts()}] [SAFE ROCKET BUY] {s} @ {ap:.7f} | TgtP: {ap*1.04:.7f} (+4.0%){RST}", flush=True)
                 else: print(f"{GRN}[{ts()}] [SAFE ROCKET SIGNAL] {s} @ {p} | TgtP: {tp_est:.7f} (+4.0%) - Busy{RST}", flush=True)
-        elif vol >= 300000 and -18.0 <= chg <= 4.0 and p <= low24 * 1.04:
+        elif vol >= 150000 and -22.0 <= chg <= 6.0 and p <= low24 * 1.08:
             if s not in bots or p < bots[s]['low']: bots[s] = {'low': p, 't': time.time()}; continue
             bnc = ((p - bots[s]['low']) / bots[s]['low']) * 100
-            if 0.5 <= bnc <= 1.5 and (time.time() - bots[s]['t']) <= 600:
-                del bots[s]; alt[s] = time.time()
-                if safe_zone_ok(s, p, 'BOT') and flow_ok(s, 500):
+            if 0.4 <= bnc <= 1.8 and (time.time() - bots[s]['t']) <= 600:
+                del bots[s]
+                if safe_zone_ok(s, p, 'BOT') and flow_ok(s, 250):
+                    alt[s] = time.time()
                     if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + res:
                         ap, fl, _ = buy_lim(s, p, USDT_AMT)
                         if fl > 0:
@@ -148,4 +149,4 @@ while True:
     try: step()
     except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True)
     time.sleep(10)
-                            
+        
