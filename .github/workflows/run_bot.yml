@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 permissions:
   actions: write
-  contents: read
+  contents: write
 jobs:
   run-bot:
     runs-on: ubuntu-latest
@@ -17,11 +17,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: pip install ccxt
+      - run: pip install --only-binary=:all: ccxt
       - env:
           GATE_API_KEY: ${{ secrets.GATE_API_KEY }}
           GATE_SECRET_KEY: ${{ secrets.GATE_SECRET_KEY }}
         run: timeout 20400 python bot.py || true
+      - if: always()
+        run: |
+          git config user.name "bot"
+          git config user.email "bot@github.com"
+          git add state.json 2>/dev/null || true
+          git commit -m "save state" 2>/dev/null || true
+          git push 2>/dev/null || true
       - if: always()
         env:
           GH_TOKEN: ${{ github.token }}
