@@ -37,16 +37,14 @@ def safe_zone_ok(sym, p, mode):
         if len(c) < 15: return False
         closes = [x[4] for x in c]
         ma20 = sum(closes) / len(closes)
-        std = (sum((x - ma20) ** 2 for x in closes) / len(closes)) ** 0.5
-        ub = ma20 + (2 * std)
+        ub = ma20 + 2 * ((sum((x - ma20) ** 2 for x in closes) / len(closes)) ** 0.5)
         if p >= ub * 0.998: return False
         co, ch, cl, cc = c[-1][1], c[-1][2], c[-1][3], c[-1][4]
         if (ch - max(co, cc)) > abs(cc - co) * 1.25: return False
         lo4, hi4 = min(x[3] for x in c[-16:]), max(x[2] for x in c[-16:])
         if hi4 <= lo4: return False
         pos4 = (p - lo4) / (hi4 - lo4)
-        if mode == 'BOT': return pos4 <= 0.45 and p >= co
-        return pos4 <= 0.72 and p >= co and ((p - co) / co) * 100 <= 4.0
+        return (pos4 <= 0.45 and p >= co) if mode == 'BOT' else (pos4 <= 0.72 and p >= co and ((p - co) / co) * 100 <= 4.0)
     except Exception: return False
 
 def flow_ok(sym, min_buy):
@@ -63,8 +61,7 @@ def flow_ok(sym, min_buy):
 
 def buy_lim(sym, p, usdt):
     lim = float(ex.price_to_precision(sym, p * 1.005))
-    qty = float(ex.amount_to_precision(sym, usdt / lim))
-    o = ex.create_limit_buy_order(sym, qty, lim)
+    o = ex.create_limit_buy_order(sym, float(ex.amount_to_precision(sym, usdt / lim)), lim)
     time.sleep(3); st = ex.fetch_order(o['id'], sym); f = st.get('filled', 0)
     if f > 0:
         if st['status'] == 'open': ex.cancel_order(o['id'], sym)
@@ -72,9 +69,9 @@ def buy_lim(sym, p, usdt):
         return avg, ex.fetch_balance().get(sym.split('/')[0], {}).get('free', f * 0.997), f * avg
     ex.cancel_order(o['id'], sym); return None, 0, 0
 
-print(f"{CYN}[{ts()}] Active 3-Radar Hunter ($12 x 6 Slots + Target Price) Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] Smart Win-Tracker 3-Radar Hunter Starting...{RST}", flush=True)
 ex.load_markets()
-pos, bots, hist, alt, rt = {}, {}, {}, {}, time.time()
+pos, sim, bots, hist, alt, wins, rt = {}, {}, {}, {}, {}, 0, time.time()
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
         if c not in IGNORE and amt > 0 and f"{c}/USDT" in ex.markets:
@@ -87,66 +84,66 @@ try:
                     if qty >= amt * 0.98: break
                 avg_c = (cost / qty) if qty > 0 else cp
                 dca_f = cost > 18.0
-                tgt_p = avg_c * (1.085 if dca_f else 1.04)
                 pos[sym] = {'entry': avg_c, 'amt': amt, 'dca': dca_f, 'pk_pnl': 0.0}
-                print(f"{CYN}[{ts()}] Resumed {sym} | Avg:{avg_c:.7f} | TgtP:{tgt_p:.7f} | DCA:{dca_f}{RST}", flush=True)
+                print(f"{CYN}[{ts()}] Resumed {sym} | Avg:{avg_c:.7f} | TgtP:{avg_c*(1.085 if dca_f else 1.04):.7f}{RST}", flush=True)
 except Exception: pass
 
 def step():
-    global rt
+    global rt, wins
     if time.time() - rt > 900: ex.load_markets(True); rt = time.time()
     for s in list(pos.keys()):
         x = pos[s]; cp = ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry'])/x['entry'])*100
         tgt = 8.5 if x['dca'] else 4.0
-        tgt_p = x['entry'] * (1 + tgt / 100.0)
         if pnl > x.get('pk_pnl', 0.0): x['pk_pnl'] = pnl
-        print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | TgtP:{tgt_p:.7f} | PnL:{pnl:.2f}% | Peak:{x['pk_pnl']:.2f}%", flush=True)
+        mark = "🎯 [TARGET REACHED]" if x['pk_pnl'] >= tgt else ""
+        print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | TgtP:{x['entry']*(1+tgt/100):.7f} | PnL:{pnl:.2f}% | Peak:{x['pk_pnl']:.2f}% {mark}", flush=True)
         if not x['dca'] and pnl <= -9.5 and ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
             _, da, ds = buy_lim(s, cp, USDT_AMT)
             if da > 0: x['entry'] = ((x['entry']*x['amt'])+ds)/(x['amt']+da); x['amt']+=da; x['dca']=True; x['pk_pnl']=0.0
         if x['pk_pnl'] >= tgt and (pnl <= x['pk_pnl'] - 1.5 or pnl >= 120.0):
             sq = ex.fetch_balance().get(s.split('/')[0], {}).get('free', 0)
             if sq > 0:
-                sq_clean = float(ex.amount_to_precision(s, sq))
-                ex.create_market_sell_order(s, sq_clean)
-                print(f"{CYN}[{ts()}] ROCKET SOLD {s} ({sq_clean}) +{pnl:.2f}% (Peak:+{x['pk_pnl']:.2f}%)!{RST}", flush=True)
+                ex.create_market_sell_order(s, float(ex.amount_to_precision(s, sq)))
+                wins += 1
+                print(f"{CYN}[{ts()}] ✅🏆 [REAL WIN #{wins}] {s} | Buy:{x['entry']:.7f} -> Sell:{cp} | Profit:+{pnl:.2f}%!{RST}", flush=True)
             alt[s] = time.time(); del pos[s]
-    for s, d in ex.fetch_tickers().items():
+    tickers = ex.fetch_tickers()
+    for s in list(sim.keys()):
+        if s in tickers and tickers[s].get('last'):
+            cp = tickers[s]['last']; spnl = ((cp - sim[s]['p']) / sim[s]['p']) * 100
+            if spnl >= 4.0:
+                wins += 1
+                print(f"{CYN}[{ts()}] 🎯✅ [SIGNAL WIN #{wins}] {s} وصلت الهدف! Buy:{sim[s]['p']:.7f} -> Now:{cp} (+{spnl:.2f}%){RST}", flush=True)
+                del sim[s]
+            elif time.time() - sim[s]['t'] > 14400: del sim[s]
+    for s, d in tickers.items():
         if not s.endswith('/USDT') or s in pos or not clean(s): continue
         p, chg, vol, low24, high24 = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low'), d.get('high')
-        if not p or vol is None or vol < 12000 or not low24 or not high24 or low24 <= 0 or chg is None: continue
-        if p >= high24 * 0.994: continue
+        if not p or vol is None or vol < 12000 or not low24 or not high24 or low24 <= 0 or chg is None or p >= high24 * 0.994: continue
         if time.time() - alt.get(s, 0) <= 900: continue
         hl = hist.setdefault(s, deque(maxlen=12)); hl.append((p, vol))
-        op, ov = hl[0]
-        p2 = ((p - op) / op) * 100
+        op, ov = hl[0]; p2 = ((p - op) / op) * 100
         res = USDT_AMT if any(not k['dca'] for k in pos.values()) else 0.0
-        tp_est = p * 1.04
         if 12000 <= vol <= 3000000 and 1.2 <= p2 <= 6.5 and (vol - ov) >= 120 and p <= low24 * 1.22:
             if safe_zone_ok(s, p, 'SURGE') and flow_ok(s, 100):
                 alt[s] = time.time()
                 if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + res:
                     ap, fl, _ = buy_lim(s, p, USDT_AMT)
-                    if fl > 0:
-                        pos[s] = {'entry': ap, 'amt': fl, 'dca': False, 'pk_pnl': 0.0}
-                        print(f"{GRN}[{ts()}] [SAFE ROCKET BUY] {s} @ {ap:.7f} | TgtP: {ap*1.04:.7f} (+4.0%){RST}", flush=True)
-                else: print(f"{GRN}[{ts()}] [SAFE ROCKET SIGNAL] {s} @ {p} | TgtP: {tp_est:.7f} (+4.0%) - Busy{RST}", flush=True)
+                    if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'dca': False, 'pk_pnl': 0.0}; print(f"{GRN}[{ts()}] [SAFE ROCKET BUY] {s} @ {ap:.7f} | TgtP:{ap*1.04:.7f}{RST}", flush=True)
+                else: sim[s] = {'p': p, 't': time.time()}; print(f"{GRN}[{ts()}] [ROCKET SIGNAL] {s} @ {p} | TgtP:{p*1.04:.7f} - Tracking{RST}", flush=True)
         elif vol >= 150000 and -22.0 <= chg <= 6.0 and p <= low24 * 1.08:
             if s not in bots or p < bots[s]['low']: bots[s] = {'low': p, 't': time.time()}; continue
-            bnc = ((p - bots[s]['low']) / bots[s]['low']) * 100
-            if 0.4 <= bnc <= 1.8 and (time.time() - bots[s]['t']) <= 600:
+            if 0.4 <= ((p - bots[s]['low']) / bots[s]['low']) * 100 <= 1.8 and (time.time() - bots[s]['t']) <= 600:
                 del bots[s]
                 if safe_zone_ok(s, p, 'BOT') and flow_ok(s, 250):
                     alt[s] = time.time()
                     if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + res:
                         ap, fl, _ = buy_lim(s, p, USDT_AMT)
-                        if fl > 0:
-                            pos[s] = {'entry': ap, 'amt': fl, 'dca': False, 'pk_pnl': 0.0}
-                            print(f"{GRN}[{ts()}] [BOTTOM BUY] {s} @ {ap:.7f} | TgtP: {ap*1.04:.7f} (+4.0%){RST}", flush=True)
-                    else: print(f"{GRN}[{ts()}] [BOTTOM SIGNAL] {s} @ {p} | TgtP: {tp_est:.7f} (+4.0%) - Busy{RST}", flush=True)
+                        if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'dca': False, 'pk_pnl': 0.0}; print(f"{GRN}[{ts()}] [BOTTOM BUY] {s} @ {ap:.7f} | TgtP:{ap*1.04:.7f}{RST}", flush=True)
+                    else: sim[s] = {'p': p, 't': time.time()}; print(f"{GRN}[{ts()}] [BOTTOM SIGNAL] {s} @ {p} | TgtP:{p*1.04:.7f} - Tracking{RST}", flush=True)
 
 while True:
     try: step()
     except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True)
     time.sleep(10)
-        
+    
