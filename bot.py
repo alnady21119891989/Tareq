@@ -57,8 +57,7 @@ def elite_score(sym, p, p2, mode):
         sells = sum(t['cost'] for t in tr if t['side'] == 'sell' and (ms - t['timestamp']) <= 300000)
         min_b = 700 if mode == 'BOT' else 400
         if buys < min_b or buys < sells * 2.0: return 0
-        ratio = buys / max(1.0, sells)
-        return min(100, int(55 + min(20, ratio * 6) + min(15, (buys / min_b) * 8) + min(10, p2 * 2)))
+        return min(100, int(55 + min(20, (buys / max(1.0, sells)) * 6) + min(15, (buys / min_b) * 8) + min(10, p2 * 2)))
     except Exception: return 0
 
 def buy_lim(sym, p, usdt):
@@ -71,9 +70,9 @@ def buy_lim(sym, p, usdt):
         return avg, ex.fetch_balance().get(sym.split('/')[0], {}).get('free', f * 0.997), f * avg
     ex.cancel_order(o['id'], sym); return None, 0, 0
 
-print(f"{CYN}[{ts()}] TOP-1 SNIPER (All G/X Stocks & Exchange Tokens Blocked) Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] TOP-1 SNIPER (25 Open Slots + Win Counter) Starting...{RST}", flush=True)
 ex.load_markets()
-pos, sim, bots, hist, alt, wins, rt = {}, {}, {}, {}, {}, 0, time.time()
+pos, sim, bots, hist, alt, wins, tot, rt = {}, {}, {}, {}, {}, 0, 0, time.time()
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
         if c not in IGNORE and amt > 0 and f"{c}/USDT" in ex.markets:
@@ -91,7 +90,7 @@ try:
 except Exception: pass
 
 def step():
-    global rt, wins
+    global rt, wins, tot
     if time.time() - rt > 900: ex.load_markets(True); rt = time.time()
     for s in list(pos.keys()):
         x = pos[s]; cp = ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry'])/x['entry'])*100
@@ -106,18 +105,16 @@ def step():
             sq = ex.fetch_balance().get(s.split('/')[0], {}).get('free', 0)
             if sq > 0:
                 ex.create_market_sell_order(s, float(ex.amount_to_precision(s, sq)))
-                wins += 1
-                print(f"{CYN}[{ts()}] ✅🏆 [REAL WIN #{wins}] {s} | Buy:{x['entry']:.7f} -> Sell:{cp} | Profit:+{pnl:.2f}%!{RST}", flush=True)
+                wins += 1; print(f"{CYN}[{ts()}] ✅🏆 [REAL WIN #{wins}/{tot}] {s} | Buy:{x['entry']:.7f} -> Sell:{cp} | +{pnl:.2f}%!{RST}", flush=True)
             alt[s] = time.time(); del pos[s]
     tickers = ex.fetch_tickers()
     for s in list(sim.keys()):
         if s in tickers and tickers[s].get('last'):
             cp = tickers[s]['last']; spnl = ((cp - sim[s]['p']) / sim[s]['p']) * 100
             if spnl >= 4.0:
-                wins += 1
-                print(f"{CYN}[{ts()}] 🎯✅ [SIGNAL WIN #{wins}] {s} وصلت الهدف! Buy:{sim[s]['p']:.7f} -> Now:{cp} (+{spnl:.2f}%){RST}", flush=True)
+                wins += 1; print(f"{CYN}[{ts()}] 🎯✅ [WIN #{wins} من {tot}] {s} وصلت الهدف! Buy:{sim[s]['p']:.7f} -> Now:{cp} (+{spnl:.2f}%){RST}", flush=True)
                 del sim[s]
-            elif time.time() - sim[s]['t'] > 10800: del sim[s]
+            elif time.time() - sim[s]['t'] > 21600: del sim[s]
     cands = []
     for s, d in tickers.items():
         if not s.endswith('/USDT') or s in pos or s in sim or not clean(s): continue
@@ -137,17 +134,16 @@ def step():
     for _, s, p, p2, mode in cands[:4]:
         sc = elite_score(s, p, p2, mode)
         if sc >= 85:
-            alt[s] = time.time()
+            alt[s] = time.time(); tot += 1
             res = USDT_AMT if any(not k['dca'] for k in pos.values()) else 0.0
             if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT + res:
                 ap, fl, _ = buy_lim(s, p, USDT_AMT)
-                if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'dca': False, 'pk_pnl': 0.0}; print(f"{GRN}[{ts()}] [TOP-1 BUY | Score:{sc}] {s} @ {ap:.7f} | TgtP:{ap*1.04:.7f}{RST}", flush=True)
-            elif len(sim) < 3:
-                sim[s] = {'p': p, 't': time.time()}; print(f"{GRN}[{ts()}] [TOP-1 SIGNAL | Score:{sc}] {s} @ {p} | TgtP:{p*1.04:.7f} - Tracking ({len(sim)}/3){RST}", flush=True)
+                if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'dca': False, 'pk_pnl': 0.0}; print(f"{GRN}[{ts()}] [TOP-1 BUY #{tot} | Score:{sc}] {s} @ {ap:.7f} | TgtP:{ap*1.04:.7f}{RST}", flush=True)
+            elif len(sim) < 25:
+                sim[s] = {'p': p, 't': time.time()}; print(f"{GRN}[{ts()}] [SIGNAL #{tot} | Score:{sc}] {s} @ {p} | TgtP:{p*1.04:.7f} - Tracking ({len(sim)}/25){RST}", flush=True)
             break
 
 while True:
     try: step()
     except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True)
     time.sleep(10)
-        
