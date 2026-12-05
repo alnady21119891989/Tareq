@@ -44,7 +44,7 @@ def check_tf(sym, p, mode, tf, min_drop):
         co, ch, cl, cc = c[-1][1], c[-1][2], c[-1][3], c[-1][4]
         if mode == 'WICK':
             ref = max(co, c[-2][1]); drop = ((ref - cl) / ref) * 100; bnc = ((p - cl) / cl) * 100
-            if drop >= min_drop and 0.4 <= bnc <= 1.6 and (min(co, p) - cl) > abs(p - co) * 0.7: return round(drop, 1)
+            if drop >= min_drop and 0.4 <= bnc <= 1.5 and (min(co, p) - cl) > abs(p - co) * 0.75: return round(drop, 1)
         elif mode == 'LOW24':
             po, pc = c[-2][1], c[-2][4]
             if cc > co and pc < po and 0.4 <= ((p - co) / co) * 100 <= 1.8 and (ch - cc) <= (cc - co) * 0.6:
@@ -75,7 +75,7 @@ def buy_lim(sym, p, usdt):
 
 sd = load_st()
 pos, sim, bots, hist, alt, wins, tot, rt = {}, sd.get('sim', {}), {}, {}, {}, sd.get('wins', 0), sd.get('tot', 0), time.time()
-print(f"{CYN}[{ts()}] 5m+15m DUAL-TF BOTTOM & WICK SNIPER ($24) Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] SAFE CHEAP-ZONE + WICK SNIPER (No Top Pumps >12% | $24) Starting...{RST}", flush=True)
 ex.load_markets()
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
@@ -88,6 +88,7 @@ try:
                     if qty >= amt * 0.98: break
                 avg_c = (cost / qty) if qty > 0 else cp
                 pos[sym] = {'entry': avg_c, 'amt': amt, 'pk_pnl': 0.0, 'tgt': 5.5}
+                print(f"{CYN}[{ts()}] Resumed {sym} | Avg:{avg_c:.7f} | TgtP:{avg_c*1.055:.7f}{RST}", flush=True)
 except Exception: pass
 
 def step():
@@ -109,14 +110,15 @@ def step():
             elif time.time() - sim[s]['t'] > 21600: del sim[s]; save_st(sim, wins, tot)
     for s, d in tickers.items():
         if not s.endswith('/USDT') or s in pos or s in sim or not clean(s): continue
-        p, chg, vol, low24 = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low')
-        if not p or vol is None or not (40000 <= vol <= 5000000) or not low24 or low24 <= 0 or chg is None or time.time() - alt.get(s, 0) <= 1500: continue
+        p, chg, vol, low24, high24 = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low'), d.get('high')
+        if not p or vol is None or not (40000 <= vol <= 5000000) or not low24 or not high24 or high24 <= low24 or chg is None or time.time() - alt.get(s, 0) <= 1500: continue
+        if chg > 12.0 or (p - low24) / (high24 - low24) > 0.45: continue
         hl = hist.setdefault(s, deque(maxlen=15)); hl.append(p)
         mode, drp, tf_hit = None, 0, ''
         if ((max(hl) - p) / max(hl)) * 100 >= 2.5:
             drp, tf_hit = check_entry(s, p, 'WICK')
             if drp > 0: mode = 'WICK'
-        if not mode and chg <= -6.0 and p <= low24 * 1.025:
+        if not mode and chg <= -5.0 and p <= low24 * 1.025:
             if s not in bots or p < bots[s]['low']: bots[s] = {'low': p, 't': time.time()}; continue
             if 0.4 <= ((p - bots[s]['low']) / bots[s]['low']) * 100 <= 1.6 and (time.time() - bots[s]['t']) <= 900:
                 del bots[s]; drp, tf_hit = check_entry(s, p, 'LOW24')
