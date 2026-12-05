@@ -10,14 +10,16 @@ BAD_KW = ('USELESS','GT','OKB','KCS','HT','MX','BGB','CRO','LEO','FTT','BTC','ET
 MEMES = set(BAD_KW)
 GRN, CYN, RED, RST = '\033[1;32m', '\033[1;36m', '\033[1;31m', '\033[0m'
 
-def ts(): return datetime.now(timezone(timedelta(hours=3))).strftime('%H:%M:%S')
+def now_tz(): return datetime.now(timezone(timedelta(hours=3)))
+def ts(): return now_tz().strftime('%H:%M:%S')
+def day_str(): return now_tz().strftime('%Y-%m-%d')
 def load_st():
     try:
         if os.path.exists(SF): return json.load(open(SF))
     except Exception: pass
-    return {'sim': {}, 'wins': 0, 'tot': 0}
-def save_st(sim, wins, tot):
-    try: json.dump({'sim': sim, 'wins': wins, 'tot': tot}, open(SF, 'w'))
+    return {'day': day_str(), 'sim': {}, 'wins': 0, 'tot': 0}
+def save_st(d, sim, wins, tot):
+    try: json.dump({'day': d, 'sim': sim, 'wins': wins, 'tot': tot}, open(SF, 'w'))
     except Exception: pass
 
 try:
@@ -56,8 +58,9 @@ def buy_lim(sym, p, usdt):
     ex.cancel_order(o['id'], sym); return None, 0, 0
 
 sd = load_st()
-pos, sim, hist, alt, wins, tot, rt = {}, sd.get('sim', {}), {}, {}, sd.get('wins', 0), sd.get('tot', 0), time.time()
-print(f"{CYN}[{ts()}] BALANCED ACTIVE SCALPER (>80K Liq | +2.5% Tgt | $24) Starting...{RST}", flush=True)
+cur_day = sd.get('day', day_str())
+pos, sim, hist, alt, wins, tot, rt, st_t = {}, sd.get('sim', {}), {}, {}, sd.get('wins', 0), sd.get('tot', 0), time.time(), 0
+print(f"{CYN}[{ts()}] UNLIMITED TRACKER & DAILY REPORT (+2.5% Tgt | $24) Starting...{RST}", flush=True)
 ex.load_markets()
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
@@ -74,22 +77,26 @@ try:
 except Exception: pass
 
 def step():
-    global rt, wins, tot
+    global cur_day, rt, st_t, wins, tot
+    if day_str() != cur_day: cur_day = day_str(); wins = 0; tot = 0; save_st(cur_day, sim, wins, tot)
     if time.time() - rt > 900: ex.load_markets(True); rt = time.time()
+    if time.time() - st_t > 900:
+        st_t = time.time(); rate = int((wins / tot) * 100) if tot > 0 else 0
+        print(f"{CYN}[{ts()}] 📊 [ملخص اليوم {cur_day}] الصفقات الناجحة: {wins} | قيد المراقبة: {len(sim)} | الإجمالي: {tot} ({rate}%){RST}", flush=True)
     for s in list(pos.keys()):
         x = pos[s]; cp = ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry'])/x['entry'])*100
         if pnl > x.get('pk_pnl', 0.0): x['pk_pnl'] = pnl
         print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | TgtP:{x['entry']*1.025:.7f} | PnL:{pnl:.2f}% | Peak:{x['pk_pnl']:.2f}% {'🎯' if x['pk_pnl']>=2.5 else ''}", flush=True)
         if x['pk_pnl'] >= 2.5 and (pnl <= x['pk_pnl'] - 0.5 or pnl >= 100.0):
             sq = ex.fetch_balance().get(s.split('/')[0], {}).get('free', 0)
-            if sq > 0: ex.create_market_sell_order(s, float(ex.amount_to_precision(s, sq))); wins += 1; save_st(sim, wins, tot); print(f"{CYN}[{ts()}] ✅🏆 [WIN #{wins}/{tot}] {s} +{pnl:.2f}%!{RST}", flush=True)
+            if sq > 0: ex.create_market_sell_order(s, float(ex.amount_to_precision(s, sq))); wins += 1; save_st(cur_day, sim, wins, tot); print(f"{CYN}[{ts()}] ✅🏆 [نجاح اليوم #{wins}] {s} +{pnl:.2f}%!{RST}", flush=True)
             alt[s] = time.time(); del pos[s]
     tickers = ex.fetch_tickers()
     for s in list(sim.keys()):
         if s in tickers and tickers[s].get('last'):
             cp = tickers[s]['last']; spnl = ((cp - sim[s]['p']) / sim[s]['p']) * 100
-            if spnl >= 2.5: wins += 1; del sim[s]; save_st(sim, wins, tot); print(f"{CYN}[{ts()}] 🎯✅ [WIN #{wins} من {tot}] {s} وصلت الهدف (+{spnl:.2f}%){RST}", flush=True)
-            elif time.time() - sim[s]['t'] > 14400: del sim[s]; save_st(sim, wins, tot)
+            if spnl >= 2.5: wins += 1; del sim[s]; save_st(cur_day, sim, wins, tot); print(f"{CYN}[{ts()}] 🎯✅ [نجاح اليوم #{wins} من {tot}] {s} وصلت الهدف (+{spnl:.2f}%){RST}", flush=True)
+            elif time.time() - sim[s]['t'] > 21600: del sim[s]; save_st(cur_day, sim, wins, tot)
     for s, d in tickers.items():
         if not s.endswith('/USDT') or s in pos or s in sim or not clean(s): continue
         p, chg, vol, low24, high24 = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low'), d.get('high')
@@ -101,9 +108,9 @@ def step():
             alt[s] = time.time(); tot += 1
             if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
                 ap, fl, _ = buy_lim(s, p, USDT_AMT)
-                if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'pk_pnl': 0.0}; print(f"{GRN}[{ts()}] [ACTIVE BUY #{tot}] {s} @ {ap:.7f} | TgtP:{ap*1.025:.7f}{RST}", flush=True)
-            elif len(sim) < 25: sim[s] = {'p': p, 't': time.time()}; print(f"{GRN}[{ts()}] [ACTIVE SIGNAL #{tot}] {s} @ {p} | TgtP:{p*1.025:.7f} - Tracking ({len(sim)}/25){RST}", flush=True)
-            save_st(sim, wins, tot); break
+                if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'pk_pnl': 0.0}; print(f"{GRN}[{ts()}] [BUY #{tot}] {s} @ {ap:.7f} | TgtP:{ap*1.025:.7f}{RST}", flush=True)
+            else: sim[s] = {'p': p, 't': time.time()}; print(f"{GRN}[{ts()}] [SIGNAL #{tot}] {s} @ {p} | TgtP:{p*1.025:.7f} - Tracking ({len(sim)} نشطة){RST}", flush=True)
+            save_st(cur_day, sim, wins, tot); break
 
 while True:
     try: step()
