@@ -45,10 +45,10 @@ def long_wick_ok(sym, p):
         ref = max(co, c[-2][1])
         drop = ((ref - cl) / ref) * 100
         bounce = ((p - cl) / cl) * 100
-        if drop < 6.0 or not (0.8 <= bounce <= 2.8): return 0
-        if (min(co, p) - cl) <= abs(p - co) * 0.8: return 0
+        if drop < 4.8 or not (0.7 <= bounce <= 2.5): return 0
+        if (min(co, p) - cl) <= abs(p - co) * 0.75: return 0
         ob = ex.fetch_order_book(sym, limit=5)
-        if not ob['bids'] or not ob['asks'] or sum(x * y for x, y in ob['bids']) < 250: return 0
+        if not ob['bids'] or not ob['asks'] or sum(x * y for x, y in ob['bids']) < 200: return 0
         return round(drop, 1)
     except Exception: return 0
 
@@ -64,7 +64,7 @@ def buy_lim(sym, p, usdt):
 
 sd = load_st()
 pos, sim, hist, alt, wins, tot, rt = {}, sd.get('sim', {}), {}, {}, sd.get('wins', 0), sd.get('tot', 0), time.time()
-print(f"{CYN}[{ts()}] LONG-WICK SNIPER ($24 Direct Entry | No DCA) Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] 15m ACTIVE WICK SNIPER (-4.8% Dip -> +5.5% Tgt | $24) Starting...{RST}", flush=True)
 ex.load_markets()
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
@@ -76,14 +76,14 @@ try:
                     cost += t['cost']; qty += t['amount']
                     if qty >= amt * 0.98: break
                 avg_c = (cost / qty) if qty > 0 else cp
-                pos[sym] = {'entry': avg_c, 'amt': amt, 'pk_pnl': 0.0, 'tgt': 6.5}
+                pos[sym] = {'entry': avg_c, 'amt': amt, 'pk_pnl': 0.0, 'tgt': 5.5}
 except Exception: pass
 
 def step():
     global rt, wins, tot
     if time.time() - rt > 900: ex.load_markets(True); rt = time.time()
     for s in list(pos.keys()):
-        x = pos[s]; cp = ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry'])/x['entry'])*100; tgt = x.get('tgt', 6.5)
+        x = pos[s]; cp = ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry'])/x['entry'])*100; tgt = x.get('tgt', 5.5)
         if pnl > x.get('pk_pnl', 0.0): x['pk_pnl'] = pnl
         print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | TgtP:{x['entry']*(1+tgt/100):.7f} | PnL:{pnl:.2f}% | Peak:{x['pk_pnl']:.2f}% {'🎯' if x['pk_pnl']>=tgt else ''}", flush=True)
         if x['pk_pnl'] >= tgt and (pnl <= x['pk_pnl'] - 1.0 or pnl >= 120.0):
@@ -94,26 +94,25 @@ def step():
     for s in list(sim.keys()):
         if s in tickers and tickers[s].get('last'):
             cp = tickers[s]['last']; spnl = ((cp - sim[s]['p']) / sim[s]['p']) * 100
-            if spnl >= 6.5: wins += 1; del sim[s]; save_st(sim, wins, tot); print(f"{CYN}[{ts()}] 🎯✅ [WICK WIN #{wins} من {tot}] {s} ارتدت وحققت الهدف (+{spnl:.2f}%){RST}", flush=True)
+            if spnl >= 5.5: wins += 1; del sim[s]; save_st(sim, wins, tot); print(f"{CYN}[{ts()}] 🎯✅ [WICK WIN #{wins} من {tot}] {s} ارتدت وحققت الهدف (+{spnl:.2f}%){RST}", flush=True)
             elif time.time() - sim[s]['t'] > 21600: del sim[s]; save_st(sim, wins, tot)
     for s, d in tickers.items():
         if not s.endswith('/USDT') or s in pos or s in sim or not clean(s): continue
         p, vol = d.get('last'), d.get('quoteVolume')
-        if not p or vol is None or not (80000 <= vol <= 5000000) or time.time() - alt.get(s, 0) <= 1800: continue
+        if not p or vol is None or not (40000 <= vol <= 5000000) or time.time() - alt.get(s, 0) <= 1500: continue
         hl = hist.setdefault(s, deque(maxlen=15)); hl.append(p)
         pk_recent = max(hl)
-        if ((pk_recent - p) / pk_recent) * 100 >= 4.5:
+        if ((pk_recent - p) / pk_recent) * 100 >= 3.5:
             drp = long_wick_ok(s, p)
-            if drp >= 6.0:
+            if drp >= 4.8:
                 alt[s] = time.time(); tot += 1
                 if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
                     ap, fl, _ = buy_lim(s, p, USDT_AMT)
-                    if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'pk_pnl': 0.0, 'tgt': 6.5}; print(f"{GRN}[{ts()}] [WICK BUY #{tot} | Dip:-{drp}%] {s} @ {ap:.7f} | TgtP:{ap*1.065:.7f}{RST}", flush=True)
-                elif len(sim) < 25: sim[s] = {'p': p, 't': time.time(), 'tgt': 6.5}; print(f"{GRN}[{ts()}] [WICK SIGNAL #{tot} | Dip:-{drp}%] {s} @ {p} | TgtP:{p*1.065:.7f} - Tracking{RST}", flush=True)
+                    if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'pk_pnl': 0.0, 'tgt': 5.5}; print(f"{GRN}[{ts()}] [WICK BUY #{tot} | Dip:-{drp}%] {s} @ {ap:.7f} | TgtP:{ap*1.055:.7f}{RST}", flush=True)
+                elif len(sim) < 25: sim[s] = {'p': p, 't': time.time(), 'tgt': 5.5}; print(f"{GRN}[{ts()}] [WICK SIGNAL #{tot} | Dip:-{drp}%] {s} @ {p} | TgtP:{p*1.055:.7f} - Tracking{RST}", flush=True)
                 save_st(sim, wins, tot); break
 
 while True:
     try: step()
     except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True)
     time.sleep(10)
-               
