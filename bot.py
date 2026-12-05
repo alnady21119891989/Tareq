@@ -37,10 +37,18 @@ def clean(sym):
         return m.get('active', True) and not (dt and ((float(dt)/(1000.0 if float(dt)>1e12 else 1.0)) - time.time())/3600.0 <= 120)
     except Exception: return True
 
+def high_liq_ok(sym):
+    try:
+        ob = ex.fetch_order_book(sym, limit=5)
+        if not ob['bids'] or not ob['asks']: return False
+        bid, ask = ob['bids'][0][0], ob['asks'][0][0]
+        return ((ask - bid) / bid) * 100 <= 0.4 and sum(x * y for x, y in ob['bids']) >= 500
+    except Exception: return False
+
 def buy_lim(sym, p, usdt):
-    lim = float(ex.price_to_precision(sym, p * 1.005))
+    lim = float(ex.price_to_precision(sym, p * 1.004))
     o = ex.create_limit_buy_order(sym, float(ex.amount_to_precision(sym, usdt / lim)), lim)
-    time.sleep(3); st = ex.fetch_order(o['id'], sym); f = st.get('filled', 0)
+    time.sleep(2); st = ex.fetch_order(o['id'], sym); f = st.get('filled', 0)
     if f > 0:
         if st['status'] == 'open': ex.cancel_order(o['id'], sym)
         avg = st.get('average') or lim
@@ -49,7 +57,7 @@ def buy_lim(sym, p, usdt):
 
 sd = load_st()
 pos, sim, hist, alt, wins, tot, rt = {}, sd.get('sim', {}), {}, {}, sd.get('wins', 0), sd.get('tot', 0), time.time()
-print(f"{CYN}[{ts()}] FAST-EXECUTION SCALPER (+2.5% Tgt | $24) Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] HIGH-LIQUIDITY FAST SCALPER (>250K Liq | +2.5% Tgt | $24) Starting...{RST}", flush=True)
 ex.load_markets()
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
@@ -85,16 +93,16 @@ def step():
     for s, d in tickers.items():
         if not s.endswith('/USDT') or s in pos or s in sim or not clean(s): continue
         p, chg, vol, low24, high24 = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low'), d.get('high')
-        if not p or vol is None or not (15000 <= vol <= 8000000) or not low24 or not high24 or high24 <= low24 or chg is None or time.time() - alt.get(s, 0) <= 600: continue
+        if not p or vol is None or not (250000 <= vol <= 15000000) or not low24 or not high24 or high24 <= low24 or chg is None or time.time() - alt.get(s, 0) <= 600: continue
         if chg > 15.0 or (p - low24) / (high24 - low24) > 0.55: continue
         hl = hist.setdefault(s, deque(maxlen=12)); hl.append((p, vol))
         op, ov = hl[0]; p2 = ((p - op) / op) * 100
-        if (1.2 <= p2 <= 4.5 and (vol - ov) >= 150) or (-18.0 <= chg <= -2.0 and p <= low24 * 1.03 and p2 >= 0.4):
+        if ((1.5 <= p2 <= 4.5 and (vol - ov) >= 500) or (-18.0 <= chg <= -2.0 and p <= low24 * 1.03 and p2 >= 0.5)) and high_liq_ok(s):
             alt[s] = time.time(); tot += 1
             if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
                 ap, fl, _ = buy_lim(s, p, USDT_AMT)
-                if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'pk_pnl': 0.0}; print(f"{GRN}[{ts()}] [FAST BUY #{tot}] {s} @ {ap:.7f} | TgtP:{ap*1.025:.7f}{RST}", flush=True)
-            elif len(sim) < 25: sim[s] = {'p': p, 't': time.time()}; print(f"{GRN}[{ts()}] [SIGNAL #{tot}] {s} @ {p} | TgtP:{p*1.025:.7f} - Tracking ({len(sim)}/25){RST}", flush=True)
+                if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'pk_pnl': 0.0}; print(f"{GRN}[{ts()}] [LIQUID BUY #{tot}] {s} @ {ap:.7f} | TgtP:{ap*1.025:.7f}{RST}", flush=True)
+            elif len(sim) < 25: sim[s] = {'p': p, 't': time.time()}; print(f"{GRN}[{ts()}] [LIQUID SIGNAL #{tot}] {s} @ {p} | TgtP:{p*1.025:.7f} - Tracking ({len(sim)}/25){RST}", flush=True)
             save_st(sim, wins, tot); break
 
 while True:
