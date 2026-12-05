@@ -49,7 +49,7 @@ def buy_lim(sym, p, usdt):
 
 sd = load_st()
 pos, sim, hist, alt, wins, tot, rt = {}, sd.get('sim', {}), {}, {}, sd.get('wins', 0), sd.get('tot', 0), time.time()
-print(f"{CYN}[{ts()}] FAST-EXECUTION SCALPER (+3.5% Tgt | $24) Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] FAST-EXECUTION SCALPER (+2.5% Tgt | $24) Starting...{RST}", flush=True)
 ex.load_markets()
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
@@ -62,7 +62,7 @@ try:
                     if qty >= amt * 0.98: break
                 avg_c = (cost / qty) if qty > 0 else cp
                 pos[sym] = {'entry': avg_c, 'amt': amt, 'pk_pnl': 0.0}
-                print(f"{CYN}[{ts()}] Resumed {sym} | Avg:{avg_c:.7f} | TgtP:{avg_c*1.035:.7f}{RST}", flush=True)
+                print(f"{CYN}[{ts()}] Resumed {sym} | Avg:{avg_c:.7f} | TgtP:{avg_c*1.025:.7f}{RST}", flush=True)
 except Exception: pass
 
 def step():
@@ -71,8 +71,8 @@ def step():
     for s in list(pos.keys()):
         x = pos[s]; cp = ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry'])/x['entry'])*100
         if pnl > x.get('pk_pnl', 0.0): x['pk_pnl'] = pnl
-        print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | TgtP:{x['entry']*1.035:.7f} | PnL:{pnl:.2f}% | Peak:{x['pk_pnl']:.2f}% {'🎯' if x['pk_pnl']>=3.5 else ''}", flush=True)
-        if x['pk_pnl'] >= 3.5 and (pnl <= x['pk_pnl'] - 0.8 or pnl >= 100.0):
+        print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | TgtP:{x['entry']*1.025:.7f} | PnL:{pnl:.2f}% | Peak:{x['pk_pnl']:.2f}% {'🎯' if x['pk_pnl']>=2.5 else ''}", flush=True)
+        if x['pk_pnl'] >= 2.5 and (pnl <= x['pk_pnl'] - 0.5 or pnl >= 100.0):
             sq = ex.fetch_balance().get(s.split('/')[0], {}).get('free', 0)
             if sq > 0: ex.create_market_sell_order(s, float(ex.amount_to_precision(s, sq))); wins += 1; save_st(sim, wins, tot); print(f"{CYN}[{ts()}] ✅🏆 [WIN #{wins}/{tot}] {s} +{pnl:.2f}%!{RST}", flush=True)
             alt[s] = time.time(); del pos[s]
@@ -80,7 +80,7 @@ def step():
     for s in list(sim.keys()):
         if s in tickers and tickers[s].get('last'):
             cp = tickers[s]['last']; spnl = ((cp - sim[s]['p']) / sim[s]['p']) * 100
-            if spnl >= 3.5: wins += 1; del sim[s]; save_st(sim, wins, tot); print(f"{CYN}[{ts()}] 🎯✅ [WIN #{wins} من {tot}] {s} وصلت الهدف (+{spnl:.2f}%){RST}", flush=True)
+            if spnl >= 2.5: wins += 1; del sim[s]; save_st(sim, wins, tot); print(f"{CYN}[{ts()}] 🎯✅ [WIN #{wins} من {tot}] {s} وصلت الهدف (+{spnl:.2f}%){RST}", flush=True)
             elif time.time() - sim[s]['t'] > 14400: del sim[s]; save_st(sim, wins, tot)
     for s, d in tickers.items():
         if not s.endswith('/USDT') or s in pos or s in sim or not clean(s): continue
@@ -93,8 +93,8 @@ def step():
             alt[s] = time.time(); tot += 1
             if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
                 ap, fl, _ = buy_lim(s, p, USDT_AMT)
-                if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'pk_pnl': 0.0}; print(f"{GRN}[{ts()}] [FAST BUY #{tot}] {s} @ {ap:.7f} | TgtP:{ap*1.035:.7f}{RST}", flush=True)
-            elif len(sim) < 25: sim[s] = {'p': p, 't': time.time()}; print(f"{GRN}[{ts()}] [SIGNAL #{tot}] {s} @ {p} | TgtP:{p*1.035:.7f} - Tracking ({len(sim)}/25){RST}", flush=True)
+                if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'pk_pnl': 0.0}; print(f"{GRN}[{ts()}] [FAST BUY #{tot}] {s} @ {ap:.7f} | TgtP:{ap*1.025:.7f}{RST}", flush=True)
+            elif len(sim) < 25: sim[s] = {'p': p, 't': time.time()}; print(f"{GRN}[{ts()}] [SIGNAL #{tot}] {s} @ {p} | TgtP:{p*1.025:.7f} - Tracking ({len(sim)}/25){RST}", flush=True)
             save_st(sim, wins, tot); break
 
 while True:
