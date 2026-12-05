@@ -37,23 +37,34 @@ def clean(sym):
         return m.get('active', True) and not (dt and ((float(dt)/(1000.0 if float(dt)>1e12 else 1.0)) - time.time())/3600.0 <= 120)
     except Exception: return True
 
-def long_wick_ok(sym, p):
+def check_tf(sym, p, mode, tf, min_drop):
     try:
-        c = ex.fetch_ohlcv(sym, '15m', limit=4)
-        if len(c) < 3: return 0
+        c = ex.fetch_ohlcv(sym, tf, limit=5)
+        if len(c) < 4: return 0
         co, ch, cl, cc = c[-1][1], c[-1][2], c[-1][3], c[-1][4]
-        ref = max(co, c[-2][1])
-        drop = ((ref - cl) / ref) * 100
-        bounce = ((p - cl) / cl) * 100
-        if drop < 4.8 or not (0.7 <= bounce <= 2.5): return 0
-        if (min(co, p) - cl) <= abs(p - co) * 0.75: return 0
-        ob = ex.fetch_order_book(sym, limit=5)
-        if not ob['bids'] or not ob['asks'] or sum(x * y for x, y in ob['bids']) < 200: return 0
-        return round(drop, 1)
+        if mode == 'WICK':
+            ref = max(co, c[-2][1]); drop = ((ref - cl) / ref) * 100; bnc = ((p - cl) / cl) * 100
+            if drop >= min_drop and 0.4 <= bnc <= 1.6 and (min(co, p) - cl) > abs(p - co) * 0.7: return round(drop, 1)
+        elif mode == 'LOW24':
+            po, pc = c[-2][1], c[-2][4]
+            if cc > co and pc < po and 0.4 <= ((p - co) / co) * 100 <= 1.8 and (ch - cc) <= (cc - co) * 0.6:
+                return round(((c[-4][1] - cl) / c[-4][1]) * 100, 1)
+        return 0
     except Exception: return 0
 
+def check_entry(sym, p, mode):
+    try:
+        ob = ex.fetch_order_book(sym, limit=5)
+        if not ob['bids'] or not ob['asks'] or sum(x * y for x, y in ob['bids']) < 200: return 0, ''
+        d15 = check_tf(sym, p, mode, '15m', 4.5)
+        if d15 > 0: return d15, '15m'
+        d5 = check_tf(sym, p, mode, '5m', 3.8)
+        if d5 > 0: return d5, '5m'
+        return 0, ''
+    except Exception: return 0, ''
+
 def buy_lim(sym, p, usdt):
-    lim = float(ex.price_to_precision(sym, p * 1.006))
+    lim = float(ex.price_to_precision(sym, p * 1.005))
     o = ex.create_limit_buy_order(sym, float(ex.amount_to_precision(sym, usdt / lim)), lim)
     time.sleep(3); st = ex.fetch_order(o['id'], sym); f = st.get('filled', 0)
     if f > 0:
@@ -63,8 +74,8 @@ def buy_lim(sym, p, usdt):
     ex.cancel_order(o['id'], sym); return None, 0, 0
 
 sd = load_st()
-pos, sim, hist, alt, wins, tot, rt = {}, sd.get('sim', {}), {}, {}, sd.get('wins', 0), sd.get('tot', 0), time.time()
-print(f"{CYN}[{ts()}] 15m ACTIVE WICK SNIPER (-4.8% Dip -> +5.5% Tgt | $24) Starting...{RST}", flush=True)
+pos, sim, bots, hist, alt, wins, tot, rt = {}, sd.get('sim', {}), {}, {}, {}, sd.get('wins', 0), sd.get('tot', 0), time.time()
+print(f"{CYN}[{ts()}] 5m+15m DUAL-TF BOTTOM & WICK SNIPER ($24) Starting...{RST}", flush=True)
 ex.load_markets()
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
@@ -88,31 +99,37 @@ def step():
         print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | TgtP:{x['entry']*(1+tgt/100):.7f} | PnL:{pnl:.2f}% | Peak:{x['pk_pnl']:.2f}% {'🎯' if x['pk_pnl']>=tgt else ''}", flush=True)
         if x['pk_pnl'] >= tgt and (pnl <= x['pk_pnl'] - 1.0 or pnl >= 120.0):
             sq = ex.fetch_balance().get(s.split('/')[0], {}).get('free', 0)
-            if sq > 0: ex.create_market_sell_order(s, float(ex.amount_to_precision(s, sq))); wins += 1; save_st(sim, wins, tot); print(f"{CYN}[{ts()}] ✅🏆 [WICK WIN #{wins}/{tot}] {s} +{pnl:.2f}%!{RST}", flush=True)
+            if sq > 0: ex.create_market_sell_order(s, float(ex.amount_to_precision(s, sq))); wins += 1; save_st(sim, wins, tot); print(f"{CYN}[{ts()}] ✅🏆 [REAL WIN #{wins}/{tot}] {s} +{pnl:.2f}%!{RST}", flush=True)
             alt[s] = time.time(); del pos[s]
     tickers = ex.fetch_tickers()
     for s in list(sim.keys()):
         if s in tickers and tickers[s].get('last'):
             cp = tickers[s]['last']; spnl = ((cp - sim[s]['p']) / sim[s]['p']) * 100
-            if spnl >= 5.5: wins += 1; del sim[s]; save_st(sim, wins, tot); print(f"{CYN}[{ts()}] 🎯✅ [WICK WIN #{wins} من {tot}] {s} ارتدت وحققت الهدف (+{spnl:.2f}%){RST}", flush=True)
+            if spnl >= 5.5: wins += 1; del sim[s]; save_st(sim, wins, tot); print(f"{CYN}[{ts()}] 🎯✅ [WIN #{wins} من {tot}] {s} وصلت الهدف (+{spnl:.2f}%){RST}", flush=True)
             elif time.time() - sim[s]['t'] > 21600: del sim[s]; save_st(sim, wins, tot)
     for s, d in tickers.items():
         if not s.endswith('/USDT') or s in pos or s in sim or not clean(s): continue
-        p, vol = d.get('last'), d.get('quoteVolume')
-        if not p or vol is None or not (40000 <= vol <= 5000000) or time.time() - alt.get(s, 0) <= 1500: continue
+        p, chg, vol, low24 = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low')
+        if not p or vol is None or not (40000 <= vol <= 5000000) or not low24 or low24 <= 0 or chg is None or time.time() - alt.get(s, 0) <= 1500: continue
         hl = hist.setdefault(s, deque(maxlen=15)); hl.append(p)
-        pk_recent = max(hl)
-        if ((pk_recent - p) / pk_recent) * 100 >= 3.5:
-            drp = long_wick_ok(s, p)
-            if drp >= 4.8:
-                alt[s] = time.time(); tot += 1
-                if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
-                    ap, fl, _ = buy_lim(s, p, USDT_AMT)
-                    if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'pk_pnl': 0.0, 'tgt': 5.5}; print(f"{GRN}[{ts()}] [WICK BUY #{tot} | Dip:-{drp}%] {s} @ {ap:.7f} | TgtP:{ap*1.055:.7f}{RST}", flush=True)
-                elif len(sim) < 25: sim[s] = {'p': p, 't': time.time(), 'tgt': 5.5}; print(f"{GRN}[{ts()}] [WICK SIGNAL #{tot} | Dip:-{drp}%] {s} @ {p} | TgtP:{p*1.055:.7f} - Tracking{RST}", flush=True)
-                save_st(sim, wins, tot); break
+        mode, drp, tf_hit = None, 0, ''
+        if ((max(hl) - p) / max(hl)) * 100 >= 2.5:
+            drp, tf_hit = check_entry(s, p, 'WICK')
+            if drp > 0: mode = 'WICK'
+        if not mode and chg <= -6.0 and p <= low24 * 1.025:
+            if s not in bots or p < bots[s]['low']: bots[s] = {'low': p, 't': time.time()}; continue
+            if 0.4 <= ((p - bots[s]['low']) / bots[s]['low']) * 100 <= 1.6 and (time.time() - bots[s]['t']) <= 900:
+                del bots[s]; drp, tf_hit = check_entry(s, p, 'LOW24')
+                if drp > 0: mode = 'LOW24'
+        if mode:
+            alt[s] = time.time(); tot += 1
+            if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
+                ap, fl, _ = buy_lim(s, p, USDT_AMT)
+                if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'pk_pnl': 0.0, 'tgt': 5.5}; print(f"{GRN}[{ts()}] [{tf_hit} {mode} BUY #{tot} | Dip:-{drp}%] {s} @ {ap:.7f} | TgtP:{ap*1.055:.7f}{RST}", flush=True)
+            elif len(sim) < 25: sim[s] = {'p': p, 't': time.time(), 'tgt': 5.5}; print(f"{GRN}[{ts()}] [{tf_hit} {mode} SIGNAL #{tot} | Dip:-{drp}%] {s} @ {p} | TgtP:{p*1.055:.7f} - Tracking{RST}", flush=True)
+            save_st(sim, wins, tot); break
 
 while True:
     try: step()
     except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True)
-    time.sleep(10)
+    time.sleep(5)
