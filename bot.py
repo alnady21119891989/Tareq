@@ -4,7 +4,6 @@ import ccxt
 
 ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.environ.get('GATE_SECRET_KEY', ''), 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 
-# الإعدادات: مسح 200 عملة + صفقات كثيرة (6/ساعة) + 25 دولار للصفقة + بدون وقف خسارة
 USDT_PER_TRADE, MAX_OPEN, MAX_HR_FAST, DROP_MIN_PCT, COOLDOWN_HRS = 25.0, 3, 6, 90.0, 2
 SF = 'no_sl_state.json'
 IGNORE = {'USDT', 'GT', 'SNFT1', 'USDC', 'FDUSD', 'DAI', 'USDD', 'USDE', 'USD1', 'PYUSD', 'EURC'}
@@ -56,14 +55,11 @@ def is_clean(sym, st):
     return True
 
 def scan_opps(tickers, st, active, need_c, need_f):
-    # توسيع الفلتر ليشمل كل عملة سيولتها فوق 50,000 دولار (مئات العملات)
     cands = [(d['quoteVolume'], s, d['last'], d['percentage'], d.get('low'), d.get('high'))
              for s, d in tickers.items() if s not in active and is_clean(s, st) and d.get('last') and d.get('percentage') is not None and (d.get('quoteVolume') or 0) >= 50000]
     cands.sort(reverse=True); cpicks, fpicks = [], []
-    # فحص 200 عملة في كل دورة
     for vol, sym, p, chg, lo, hi in cands[:200]:
         try:
-            # 1. فحص العملات المنهارة >90%
             if need_c and not cpicks and vol >= 150000:
                 d1 = ex.fetch_ohlcv(sym, '1d', limit=120)
                 if len(d1) >= 30:
@@ -72,8 +68,6 @@ def scan_opps(tickers, st, active, need_c, need_f):
                         l7 = min(x[3] for x in d1[-7:]); bnc = ((p - l7) / l7) * 100.0 if l7 > 0 else 0
                         if (2.0 <= bnc <= 45.0) and (d1[-1][4] > d1[-1][1]):
                             cpicks.append((dp, sym, p, f"انهيار -{dp:.1f}% | ارتداد +{bnc:.1f}%")); continue
-
-            # 2. فحص القنص السريع (+2% Trailing)
             if need_f and len(fpicks) < 2 and (-4.0 <= chg <= 22.0) and lo and hi and hi > lo and (0.10 <= (p - lo)/(hi - lo) <= 0.88):
                 c15 = ex.fetch_ohlcv(sym, '15m', limit=10)
                 if len(c15) >= 8:
@@ -84,8 +78,7 @@ def scan_opps(tickers, st, active, need_c, need_f):
                         ob = ex.fetch_order_book(sym, limit=3)
                         if ob['bids'] and ob['asks'] and (((ob['asks'][0][0] - ob['bids'][0][0]) / ob['bids'][0][0]) * 100.0) <= 1.0:
                             vm = cv / av; fpicks.append((vm, sym, p, f"سيولة {vm:.1f}x | صعود +{hg:.2f}%"))
-            if (not need_c or cpicks) and (not need_f or len(fpicks) >= 2):
-                break
+            if (not need_c or cpicks) and (not need_f or len(fpicks) >= 2): break
         except Exception: continue
     cpicks.sort(reverse=True); fpicks.sort(reverse=True); return cpicks, fpicks
 
@@ -96,8 +89,8 @@ def buy_now(sym, p, usdt):
 
 def sell_now(sym, qty): ex.create_market_sell_order(sym, float(ex.amount_to_precision(sym, qty)))
 
-st = load_st(); pos = {}; l_scan = 0; ex.load_markets()
-print(f"{CYN}[{fts()}] 🌐 البوت الشامل يعمل (مسح 200 عملة | $25/صفقة | بدون وقف خسارة) | الناجحة: #{st['wins']} | الأرباح: +${st['usd']:.2f}{RST}", flush=True)
+st = load_st(); pos = {}; l_scan = 0; l_mon = 0; ex.load_markets()
+print(f"{CYN}[{fts()}] 🌐 البوت يعمل (مراقبة كل دقيقة | 200 عملة) | الناجحة: #{st['wins']} | الأرباح: +${st['usd']:.2f}{RST}", flush=True)
 
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
@@ -107,8 +100,10 @@ try:
                 cp = ex.fetch_ticker(s)['last']
                 if amt * cp >= 3.0:
                     m = st['meta'].get(s, {}); ent, md, bt, bs = m.get('e', cp), m.get('m', 'FAST'), m.get('bt', time.time()), m.get('bs', fts())
-                    pos[s] = {'e': ent, 'amt': amt, 'pk': 0.0, 'm': md, 'bt': bt, 'bs': bs}
-                    print(f"{YEL}[{ts()}] 🔄 استئناف {s} [{md}] | شراء: {bs} @ {ent:.6f}{RST}", flush=True)
+                    pos[s] = {'e': ent, 'amt': amt, 'pk': 0.0, 'm': md, 'bt': bt, 'bs': bs, 'sim': False}
+    for s, m in list(st['meta'].items()):
+        if s not in pos and m.get('sim', False):
+            pos[s] = {'e': m['e'], 'amt': USDT_PER_TRADE / m['e'], 'pk': 0.0, 'm': m['m'], 'bt': m['bt'], 'bs': m['bs'], 'sim': True}
 except Exception as e: print(f"{RED}[{ts()}] تنبيه: {e}{RST}", flush=True)
 
 while True:
@@ -116,34 +111,38 @@ while True:
         if chr_s() != st.get('hr'):
             print(f"{MAG}[{fts()}] ⏰ تقرير الساعة {st['hr']} | ربح الساعة: {st['hw']} | الكلي: #{st['wins']} (+${st['usd']:.2f}){RST}", flush=True)
             st['hr'] = chr_s(); st['ht'] = 0; st['hw'] = 0; save_st(st)
-        tickers = ex.fetch_tickers()
+        tickers = ex.fetch_tickers(); live = []
         for s in list(pos.keys()):
             x = pos[s]; cp = tickers.get(s, {}).get('last') or ex.fetch_ticker(s)['last']
             pnl = ((cp - x['e']) / x['e']) * 100.0
             if pnl > x['pk']: x['pk'] = pnl
+            live.append(f"{s}({x['m']}): {GRN if pnl>=0 else RED}{pnl:+.2f}%{RST}[قمة:{x['pk']:+.2f}%]")
             tps, trd = (100.0, 8.0) if x['m'] == 'CRASH' else (2.0, 0.4)
             if x['pk'] >= tps and (x['pk'] - pnl) >= trd:
-                sq = min(x['amt'], ex.fetch_balance().get(s.split('/')[0], {}).get('free', 0))
-                if sq * cp >= 3.0:
-                    sell_now(s, sq); st['wins'] += 1; st['hw'] += 1; net = (cp - x['e']) * sq; st['usd'] += max(0.0, net)
-                    print(f"{GRN}🏆 [الصفقة الناجحة #{st['wins']}] {s} ({x['m']}) | شراء: {x['bs']} -> بيع: {fts()} ({dur_s(time.time()-x['bt'])}) | ربح: {pnl:+.2f}% (+${net:.2f}) | الإجمالي: #{st['wins']} (+${st['usd']:.2f}){RST}", flush=True)
+                tag = "[محاكاة]" if x.get('sim') else "[حقيقي]"
+                sq = x['amt'] if x.get('sim') else min(x['amt'], ex.fetch_balance().get(s.split('/')[0], {}).get('free', 0))
+                if not x.get('sim') and sq * cp >= 3.0: sell_now(s, sq)
+                st['wins'] += 1; st['hw'] += 1; net = (cp - x['e']) * sq; st['usd'] += max(0.0, net)
+                print(f"{GRN}🏆 {tag} [الناجحة #{st['wins']}] {s} ({x['m']}) | {x['bs']}->{fts()} ({dur_s(time.time()-x['bt'])}) | ربح: {pnl:+.2f}% (+${net:.2f}) | الإجمالي: #{st['wins']}{RST}", flush=True)
                 st['sold'][s] = time.time(); st['meta'].pop(s, None); del pos[s]; save_st(st)
+        if live and (time.time() - l_mon >= 60):
+            l_mon = time.time(); print(f"{CYN}[{ts()}] 📊 المفتوحة ({len(pos)}/{MAX_OPEN}): " + " | ".join(live) + f"{RST}", flush=True)
         co = sum(1 for v in pos.values() if v['m'] == 'CRASH'); fo = sum(1 for v in pos.values() if v['m'] == 'FAST')
         nc, nf = (co < 1 and len(pos) < MAX_OPEN), (fo < 2 and len(pos) < MAX_OPEN and st['ht'] < MAX_HR_FAST)
         if (nc or nf) and (time.time() - l_scan >= 20):
-            l_scan = time.time()
-            if ex.fetch_balance().get('USDT', {}).get('free', 0) >= 6.0:
-                cpk, fpk = scan_opps(tickers, st, set(pos.keys()), nc, nf)
-                for md, pks in [('CRASH', cpk[:1]), ('FAST', fpk[:MAX_HR_FAST - st['ht']])]:
-                    for _, s, p, dsc in pks:
-                        fu = ex.fetch_balance().get('USDT', {}).get('free', 0)
-                        if len(pos) >= MAX_OPEN or fu < 6.0: break
-                        ap, bq = buy_now(s, p, min(USDT_PER_TRADE, fu * 0.98))
-                        if bq > 0:
-                            bn, bs = time.time(), fts(); pos[s] = {'e': ap, 'amt': bq, 'pk': 0.0, 'm': md, 'bt': bn, 'bs': bs}
-                            st['meta'][s] = {'e': ap, 'm': md, 'bt': bn, 'bs': bs}
-                            if md == 'FAST': st['ht'] += 1
-                            save_st(st); print(f"{WHT}[{bs}] 🎯 [شراء {md}] {s} @ {ap:.6f} | {dsc} | هدف: {'+100%' if md=='CRASH' else '+2%'} Trailing{RST}", flush=True)
-                if not cpk and not fpk: print(f"[{ts()}] 🔍 مسح شامل (200 عملة) | الناجحة: #{st['wins']} | المفتوحة: {len(pos)}/{MAX_OPEN}", flush=True)
+            l_scan = time.time(); fu = ex.fetch_balance().get('USDT', {}).get('free', 0)
+            cpk, fpk = scan_opps(tickers, st, set(pos.keys()), nc, nf)
+            for md, pks in [('CRASH', cpk[:1]), ('FAST', fpk[:MAX_HR_FAST - st['ht']])]:
+                for _, s, p, dsc in pks:
+                    if len(pos) >= MAX_OPEN: break
+                    fu = ex.fetch_balance().get('USDT', {}).get('free', 0)
+                    ap, bq, sim_f = (*buy_now(s, p, min(USDT_PER_TRADE, fu * 0.98)), False) if fu >= 6.0 else (p, USDT_PER_TRADE / p, True)
+                    if bq > 0:
+                        bn, bs = time.time(), fts(); pos[s] = {'e': ap, 'amt': bq, 'pk': 0.0, 'm': md, 'bt': bn, 'bs': bs, 'sim': sim_f}
+                        st['meta'][s] = {'e': ap, 'm': md, 'bt': bn, 'bs': bs, 'sim': sim_f}
+                        if md == 'FAST': st['ht'] += 1
+                        save_st(st); print(f"{WHT}[{bs}] 🎯 {'[محاكاة]' if sim_f else '[شراء]'} ({md}) {s} @ {ap:.6f} | {dsc}{RST}", flush=True)
+            if not cpk and not fpk: print(f"[{ts()}] 🔍 مسح 200 عملة [{'محاكاة' if fu<6 else 'حقيقي'} ${fu:.1f}] | الناجحة: #{st['wins']} | المفتوحة: {len(pos)}/{MAX_OPEN}", flush=True)
     except Exception as e: print(f"{RED}[{ts()}] ⚠️ خطأ: {e}{RST}", flush=True)
     time.sleep(3)
+                         
