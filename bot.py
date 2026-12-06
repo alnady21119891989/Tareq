@@ -65,7 +65,7 @@ def pick_top5(tickers):
 
 def buy_now(sym, p, usdt):
     qty = float(ex.amount_to_precision(sym, usdt / p))
-    o = ex.create_market_buy_order(sym, qty, {'price': p})
+    o = ex.create_market_buy_order(sym, qty, p)
     time.sleep(1.5); st_o = ex.fetch_order(o['id'], sym)
     return st_o.get('average') or p, ex.fetch_balance().get(sym.split('/')[0], {}).get('free', 0)
 
@@ -124,3 +124,4 @@ while True:
     try: step()
     except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True)
     time.sleep(5)
+        
