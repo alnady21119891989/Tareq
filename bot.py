@@ -4,8 +4,8 @@ import ccxt
 
 ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.environ.get('GATE_SECRET_KEY', ''), 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 
-# الإعدادات: بدون وقف خسارة + توقيت + أرقام الصفقات الناجحة
-USDT_PER_TRADE, MAX_OPEN, MAX_HR_FAST, DROP_MIN_PCT, COOLDOWN_HRS = 12.0, 3, 3, 90.0, 12
+# الإعدادات: بدون وقف خسارة + تجديد العملات كل 6 ساعات + حفظ تلقائي في GitHub
+USDT_PER_TRADE, MAX_OPEN, MAX_HR_FAST, DROP_MIN_PCT, COOLDOWN_HRS = 12.0, 3, 3, 90.0, 6
 SF = 'no_sl_state.json'
 IGNORE = {'USDT', 'GT', 'SNFT1', 'USDC', 'FDUSD', 'DAI', 'USDD', 'USDE', 'USD1', 'PYUSD', 'EURC'}
 BAD_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/', 'ETF')
@@ -35,7 +35,9 @@ def load_st():
     return {'hr': chr_s(), 'ht': 0, 'hw': 0, 'sold': {}, 'meta': {}, 'wins': 0, 'usd': 0.0}
 
 def save_st(st):
-    try: json.dump(st, open(SF, 'w'))
+    try:
+        json.dump(st, open(SF, 'w'))
+        os.system('git config user.name "bot" && git config user.email "bot@github.com" && git add no_sl_state.json && git commit -m "u" >/dev/null 2>&1 && git push >/dev/null 2>&1 &')
     except Exception: pass
 
 def is_clean(sym, st):
@@ -92,7 +94,7 @@ def buy_now(sym, p, usdt):
 def sell_now(sym, qty): ex.create_market_sell_order(sym, float(ex.amount_to_precision(sym, qty)))
 
 st = load_st(); pos = {}; l_scan = 0; ex.load_markets()
-print(f"{CYN}[{fts()}] 🛡️ البوت يعمل (بدون وقف خسارة) | الناجحة: #{st['wins']} | الأرباح: +${st['usd']:.2f}{RST}", flush=True)
+print(f"{CYN}[{fts()}] 🛡️ البوت يعمل (بدون وقف خسارة + GitHub Sync) | الناجحة: #{st['wins']} | الأرباح: +${st['usd']:.2f}{RST}", flush=True)
 
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
