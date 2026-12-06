@@ -1,141 +1,144 @@
-import os, time, urllib.request, json
+import os, time, json
 from datetime import datetime, timezone, timedelta
 import ccxt
 
-ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.environ.get('GATE_SECRET_KEY', ''), 'enableRateLimit': True, 'options': {'defaultType': 'spot', 'createMarketBuyOrderRequiresPrice': False}})
-MAX_AMT, IGNORE, SF = 25.0, {'USDT', 'GT', 'SNFT1'}, 'state.json'
-BAD_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/')
-BAD_KW = ('USELESS','UAI','UNIFAI','DEFI','YIELD','VAULT','STAKE','SWAP','DEX','LIQUIDITY','GT','OKB','KCS','HT','MX','BGB','CRO','LEO','FTT','BTC','ETH','SOL','XRP','BNB','ADA','AVAX','DOT','LINK','TRX','TON','LTC','BCH','XLM','SUI','APT','NEAR','ICP','ATOM','ETC','FIL','HBAR','VET','ARB','OP','TIA','INJ','SEI','STX','IMX','ALGO','FTM','RENDER','FET','TAO','DOGE','SHIB','PEPE','FLOKI','BONK','WIF','MEME','BABY','INU','ELON','CAT','FROG','MOG','WOLF','LOBO','RUNE','PUP','DOG','APE','MONKEY','PIG','FOX','DUCK','MYRO','FUN','WIN','BET','DICE','CASINO','ROLL','POKER','LOTTO','CHZ','SANTOS','LAZIO','PORTO','BAR','PSG','JUV','AAVE','COMP','MKR','CRV','LQTY','RDNT','ALPACA','XVS','SNX','DYDX','GMX','PERP','LEND','YFI','SUSHI','UNI','CAKE','BAL','KAVA','JST','SUN','SPELL','TRU','ENA','ETHFI','MORPHO','LOAN','BORROW','STOCK','EQUITY','XSTOCK','GSTOCK','ORCL','CRM','IBM','QCOM','AVGO','MU','ARM','SMCI','TSLA','AAPL','NVDA','MSFT','AMZN','GOOGL','GOOG','META','NFLX','AMD','INTC','COIN','MSTR','HOOD','GME','AMC','SPY','QQQ','DIA','IWM','ARKK','BABA','NIO','PLTR','UBER','DIS','BA','JPM','GS','V','MA','WMT','KO','MCD','NKE','PFE','JNJ','XOM','CVX','GOLD','SLV','OIL','SPX','NDX','NAS100','US30')
-MEMES = set(BAD_KW)
-GRN, CYN, YEL, MAG, WHT, RED, RST = '\033[1;32m', '\033[1;36m', '\033[1;33m', '\033[1;35m', '\033[1;97m', '\033[1;31m', '\033[0m'
-COLS = [GRN, CYN, YEL, MAG]
+ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.environ.get('GATE_SECRET_KEY', ''), 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
+
+# الإعدادات: بدون وقف خسارة + توقيت + أرقام الصفقات الناجحة
+USDT_PER_TRADE, MAX_OPEN, MAX_HR_FAST, DROP_MIN_PCT, COOLDOWN_HRS = 12.0, 3, 3, 90.0, 12
+SF = 'no_sl_state.json'
+IGNORE = {'USDT', 'GT', 'SNFT1', 'USDC', 'FDUSD', 'DAI', 'USDD', 'USDE', 'USD1', 'PYUSD', 'EURC'}
+BAD_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/', 'ETF')
+BANNED_KW = (
+    'MEME', 'DOGE', 'SHIB', 'PEPE', 'FLOKI', 'BONK', 'WIF', 'INU', 'ELON', 'TRUMP', 'MAGA',
+    'CAT', 'DOG', 'FROG', 'MOG', 'BABY', 'PUP', 'APE', 'MONKEY', 'DUCK', 'FOX', 'PIG', 'WOLF',
+    'NEIRO', 'POPCAT', 'BRETT', 'TURBO', 'BOME', 'MEW', 'MYRO', 'LADYS', 'WOJAK', 'CHAD',
+    'BET', 'CASINO', 'DICE', 'POKER', 'LOTTO', 'ROLL', 'GAMBLE', 'WIN', 'SPIN', 'SLOT', 'FUN',
+    'LEV', 'MARGIN', 'BEAR', 'BULL', '3L', '3S', '5L', '5S', 'DISC', 'CD', 'PUMP', 'UAI', 'UNIFAI',
+    'LEND', 'BORROW', 'LOAN', 'AAVE', 'COMP', 'MKR', 'YIELD', 'INTEREST', 'STAKE', 'VAULT'
+)
+GRN, CYN, YEL, RED, WHT, MAG, RST = '\033[1;32m', '\033[1;36m', '\033[1;33m', '\033[1;31m', '\033[1;97m', '\033[1;35m', '\033[0m'
 
 def now_tz(): return datetime.now(timezone(timedelta(hours=3)))
+def fts(): return now_tz().strftime('%Y-%m-%d %H:%M:%S')
 def ts(): return now_tz().strftime('%H:%M:%S')
-def hr_s(): return now_tz().strftime('%Y-%m-%d %H:00')
+def chr_s(): return now_tz().strftime('%Y-%m-%d %H:00')
+def dur_s(s): h, m = divmod(int(s // 60), 60); return f"{h}س {m}د" if h > 0 else f"{m}د {int(s%60)}ث"
+
 def load_st():
     try:
         if os.path.exists(SF):
             d = json.load(open(SF))
-            if 'picks' in d and 'hr' in d: d.setdefault('sold', {}); return d
+            for k, v in [('hr', chr_s()), ('ht', 0), ('hw', 0), ('sold', {}), ('meta', {}), ('wins', 0), ('usd', 0.0)]: d.setdefault(k, v)
+            return d
     except Exception: pass
-    return {'hr': '', 'picks': {}, 'sold': {}, 'aw': 0, 'at': 0}
+    return {'hr': chr_s(), 'ht': 0, 'hw': 0, 'sold': {}, 'meta': {}, 'wins': 0, 'usd': 0.0}
+
 def save_st(st):
-    try:
-        json.dump(st, open(SF, 'w'))
-        os.system('git config user.name "b" && git config user.email "b@g.c" && git add state.json && git commit -m "u" >/dev/null 2>&1 && git push >/dev/null 2>&1 &')
+    try: json.dump(st, open(SF, 'w'))
     except Exception: pass
 
-try:
-    with urllib.request.urlopen(urllib.request.Request('https://coingecko.com', headers={'User-Agent': 'Mozilla/5.0'}), timeout=10) as r:
-        for c in json.loads(r.read().decode()): MEMES.add(c['symbol'].upper())
-except Exception: pass
-
-def traded_recently(sym):
-    if time.time() - st.get('sold', {}).get(sym, 0) < 86400: return True
-    try:
-        tr = ex.fetch_my_trades(sym, limit=5)
-        if tr and (time.time() - (tr[-1]['timestamp'] / 1000.0)) < 86400: st['sold'][sym] = time.time(); return True
-    except Exception: pass
-    return False
-
-def clean(sym):
-    if time.time() - st.get('sold', {}).get(sym, 0) < 86400: return False
+def is_clean(sym, st):
+    if not sym.endswith('/USDT') or (time.time() - st['sold'].get(sym, 0)) < COOLDOWN_HRS * 3600: return False
+    if any(t in sym for t in BAD_TAGS): return False
     b = sym.split('/')[0].upper()
-    if any(t in sym for t in BAD_TAGS) or b in MEMES or any(k in b for k in BAD_KW) or (len(b)>=4 and b[-1] in ('X','G') and b[:-1] in BAD_KW): return False
+    if b in IGNORE or any(k in b for k in BANNED_KW): return False
     try:
-        m = ex.market(sym); inf = m.get('info', {}); txt = f"{inf.get('name','')} {inf.get('tags','')} {inf.get('category','')}".upper()
-        if any(k in txt for k in BAD_KW) or any(ms in txt.split() for ms in MEMES): return False
+        m = ex.market(sym)
+        if not m.get('active', True): return False
+        inf = m.get('info', {})
+        if any(k in f"{inf.get('name','')} {inf.get('tags','')} {inf.get('category','')}".upper() for k in BANNED_KW): return False
         dt = inf.get('delisting_time') or inf.get('delist_time')
-        return m.get('active', True) and not (dt and ((float(dt)/(1000.0 if float(dt)>1e12 else 1.0)) - time.time())/3600.0 <= 120)
-    except Exception: return True
+        if dt and float(dt) > 0: return False
+    except Exception: return False
+    return True
 
-def pick_top4(tickers):
-    cands = []
-    for s, d in tickers.items():
-        if not s.endswith('/USDT') or not clean(s): continue
-        p, chg, vol, lo, hi = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low'), d.get('high')
-        if not p or vol is None or not (60000<=vol<=10000000) or not lo or not hi or hi<=lo or chg is None: continue
-        if -1.5 <= chg <= 14.0 and 0.15 <= (p - lo) / (hi - lo) <= 0.65: cands.append((chg * 4 + (vol / 2000000.0), s, p))
-    cands.sort(reverse=True); picks = {}
-    for _, s, p in cands[:25]:
+def scan_opps(tickers, st, active, need_c, need_f):
+    cands = [(d['quoteVolume'], s, d['last'], d['percentage'], d.get('low'), d.get('high'))
+             for s, d in tickers.items() if s not in active and is_clean(s, st) and d.get('last') and d.get('percentage') is not None and (d.get('quoteVolume') or 0) >= 400000]
+    cands.sort(reverse=True); cpicks, fpicks = [], []
+    for vol, sym, p, chg, lo, hi in cands[:50]:
         try:
-            if traded_recently(s): continue
-            ob = ex.fetch_order_book(s, limit=5)
-            if not ob['bids'] or not ob['asks'] or ((ob['asks'][0][0]-ob['bids'][0][0])/ob['bids'][0][0])*100 > 0.9: continue
-            h1 = ex.fetch_ohlcv(s, '1h', limit=2)
-            if len(h1)>=2 and (((h1[-2][4]-h1[-2][1])/h1[-2][1])*100 > 3.0 or ((p-h1[-1][1])/h1[-1][1])*100 > 3.0): continue
-            c = ex.fetch_ohlcv(s, '15m', limit=20)
-            if len(c)>=15 and p >= (sum(x[4] for x in c)/len(c)) * 0.998 and c[-1][4] >= c[-1][1]:
-                picks[s] = {'p': p, 'pk': 0.0, 'won': False}
-                if len(picks) == 4: break
+            ob = ex.fetch_order_book(sym, limit=5)
+            if not ob['bids'] or not ob['asks']: continue
+            sp = ((ob['asks'][0][0] - ob['bids'][0][0]) / ob['bids'][0][0]) * 100.0
+            if sp > 0.7: continue
+            if need_c and not cpicks and vol >= 500000:
+                d1 = ex.fetch_ohlcv(sym, '1d', limit=120)
+                if len(d1) >= 30:
+                    pk = max(x[2] for x in d1); dp = ((pk - p) / pk) * 100.0 if pk > 0 else 0
+                    if dp >= DROP_MIN_PCT:
+                        l7 = min(x[3] for x in d1[-7:]); bnc = ((p - l7) / l7) * 100.0 if l7 > 0 else 0
+                        av = sum(x[5] for x in d1[-6:-1]) / 5.0
+                        if (5.0 <= bnc <= 35.0) and (d1[-1][4] > d1[-1][1]) and (d1[-1][5] >= av * 1.2):
+                            cpicks.append((dp, sym, p, f"انهيار -{dp:.1f}% | ارتداد +{bnc:.1f}%")); continue
+            if need_f and len(fpicks) < 2 and sp <= 0.55 and (-1.0 <= chg <= 11.0) and lo and hi and hi > lo and (0.25 <= (p - lo)/(hi - lo) <= 0.72):
+                c15 = ex.fetch_ohlcv(sym, '15m', limit=16)
+                if len(c15) >= 14:
+                    av = sum(x[5] for x in c15[-13:-1]) / 12.0; cv, pv = c15[-1][5], c15[-2][5]
+                    hg = ((p - c15[-4][1]) / c15[-4][1]) * 100.0
+                    o, h, l, c = c15[-1][1], c15[-1][2], c15[-1][3], c15[-1][4]
+                    bd = ((c - o) / (h - l)) if h > l else 0; r2 = max(x[2] for x in c15[-9:-1])
+                    if av > 0 and (cv >= av * 2.2 or (cv > pv * 1.5 and cv > av * 1.6)) and (0.4 <= hg <= 3.5) and (p >= r2 * 0.998) and (c > o) and (bd >= 0.55):
+                        vm = cv / av; fpicks.append((vm, sym, p, f"سيولة {vm:.1f}x | صعود +{hg:.2f}%"))
         except Exception: continue
-    return picks
+    cpicks.sort(reverse=True); fpicks.sort(reverse=True); return cpicks, fpicks
 
 def buy_now(sym, p, usdt):
-    o = ex.create_market_buy_order(sym, round(usdt, 2))
-    time.sleep(1.5); st_o = ex.fetch_order(o['id'], sym)
-    return st_o.get('average') or p, ex.fetch_balance().get(sym.split('/')[0], {}).get('free', 0)
+    o = ex.create_market_buy_order(sym, float(ex.amount_to_precision(sym, usdt / p)))
+    time.sleep(1.5); inf = ex.fetch_order(o['id'], sym)
+    return inf.get('average') or p, ex.fetch_balance().get(sym.split('/')[0], {}).get('free', 0)
 
-st = load_st(); pos, trk_t, scn_t = {}, 0, 0
-print(f"{CYN}[{ts()}] TOP-4 SMART-RETRY SNIPER (24h No-Repeat + +2.0% Trailing) Starting...{RST}", flush=True)
-ex.load_markets()
+def sell_now(sym, qty): ex.create_market_sell_order(sym, float(ex.amount_to_precision(sym, qty)))
+
+st = load_st(); pos = {}; l_scan = 0; ex.load_markets()
+print(f"{CYN}[{fts()}] 🛡️ البوت يعمل (بدون وقف خسارة) | الناجحة: #{st['wins']} | الأرباح: +${st['usd']:.2f}{RST}", flush=True)
+
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
         if c not in IGNORE and amt > 0 and f"{c}/USDT" in ex.markets:
-            sym = f"{c}/USDT"; cp = ex.fetch_ticker(sym)['last']
-            if amt*cp >= 3.0:
-                bt = [t for t in ex.fetch_my_trades(sym, limit=30) if t['side']=='buy']; cost, qty = 0.0, 0.0
-                for t in reversed(bt):
-                    cost += t['cost']; qty += t['amount']
-                    if qty >= amt*0.98: break
-                avg_c = (cost/qty) if qty>0 else cp; pos[sym] = {'entry': avg_c, 'amt': amt, 'pk': 0.0}
-                print(f"{CYN}[{ts()}] Resumed {sym} | Avg:{avg_c:.7f} | TgtP:{avg_c*1.02:.7f}{RST}", flush=True)
-except Exception: pass
-
-def step():
-    global trk_t, scn_t
-    tickers = ex.fetch_tickers(); cur_hr = hr_s()
-    if cur_hr != st.get('hr'):
-        if st.get('picks'):
-            w_cnt = sum(1 for v in st['picks'].values() if v.get('won')); tot_c = len(st['picks'])
-            pct = int((w_cnt / tot_c) * 100) if tot_c > 0 else 0; st['aw'] += w_cnt; st['at'] += tot_c
-            det = " | ".join(f"{COLS[i%4]}{k}:{'✅' if v['won'] else '❌'}({v['pk']:+.2f}%){RST}" for i, (k, v) in enumerate(st['picks'].items()))
-            print(f"{CYN}=========================================\n⏰ [تقرير الساعة {st['hr']}] الناجحة: {w_cnt}/{tot_c} ({pct}%) | الكلي: {st['aw']}/{st['at']}\n📊 {det}\n========================================={RST}", flush=True)
-        st['hr'] = cur_hr; st['picks'] = {}; scn_t = 0; save_st(st)
-    if not st.get('picks') and time.time() - scn_t >= 180:
-        scn_t = time.time(); new_p = pick_top4(tickers)
-        if new_p:
-            st['picks'] = new_p
-            print(f"{WHT}🚀 [أهم 4 صفقات صاعدة للساعة {cur_hr}] (+2.0% Trailing):{RST}", flush=True)
-            for i, (k, v) in enumerate(new_p.items()): print(f"{COLS[i%4]}   #{i+1} {k} | السعر: {v['p']} | الهدف (+2.0%): {v['p']*1.02:.7f}{RST}", flush=True)
-            free_u = ex.fetch_balance().get('USDT', {}).get('free', 0)
-            if not pos and free_u >= 10.0:
-                top1 = next(iter(new_p))
-                if not traded_recently(top1):
-                    ap, fl = buy_now(top1, new_p[top1]['p'], min(MAX_AMT, free_u * 0.99))
-                    if fl > 0: pos[top1] = {'entry': ap, 'amt': fl, 'pk': 0.0}; print(f"{YEL}[{ts()}] 💰 [SAFE BUY #1] {top1} @ {ap:.7f} | TgtP:{ap*1.02:.7f}{RST}", flush=True)
-            save_st(st)
-        else: print(f"[{ts()}] 🔍 السوق هادئ الآن — إعادة فحص بعد 3 دقائق...", flush=True)
-    for s in list(pos.keys()):
-        x = pos[s]; cp = tickers.get(s, {}).get('last') or ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry']) / x['entry']) * 100
-        if pnl > x['pk']: x['pk'] = pnl
-        print(f"{WHT}[{ts()}] [POS] {s} | Now:{cp} | Avg:{x['entry']:.7f} | TgtP:{x['entry']*1.02:.7f} | PnL:{pnl:+.2f}% | Peak:{x['pk']:+.2f}% {'🎯' if x['pk']>=2.0 else ''}{RST}", flush=True)
-        if x['pk'] >= 2.0 and (pnl <= x['pk'] - 0.4 or pnl >= 100.0):
-            sq = ex.fetch_balance().get(s.split('/')[0], {}).get('free', 0)
-            if sq > 0: ex.create_market_sell_order(s, float(ex.amount_to_precision(s, sq))); st['sold'][s] = time.time(); save_st(st); print(f"{CYN}[{ts()}] ✅🏆 [SOLD] {s} {pnl:+.2f}%! (حظر 24 ساعة){RST}", flush=True)
-            del pos[s]
-    show = (time.time() - trk_t >= 60)
-    if show: trk_t = time.time()
-    for i, (s, v) in enumerate(st.get('picks', {}).items()):
-        if s in tickers and tickers[s].get('last'):
-            cp = tickers[s]['last']; pnl_r = ((cp - v['p']) / v['p']) * 100
-            if pnl_r > v['pk']: v['pk'] = pnl_r
-            if not v['won'] and v['pk'] >= 2.0: v['won'] = True; save_st(st)
-            if show: print(f"{COLS[i%4]}[{ts()}] [#{i+1} {s}] Now:{cp} | PnL:{pnl_r:+.2f}% | Peak:{v['pk']:+.2f}% {'✅' if v['won'] else ''}{RST}", flush=True)
+            s = f"{c}/USDT"
+            if is_clean(s, {'sold': {}}):
+                cp = ex.fetch_ticker(s)['last']
+                if amt * cp >= 3.0:
+                    m = st['meta'].get(s, {}); ent, md, bt, bs = m.get('e', cp), m.get('m', 'FAST'), m.get('bt', time.time()), m.get('bs', fts())
+                    pos[s] = {'e': ent, 'amt': amt, 'pk': 0.0, 'm': md, 'bt': bt, 'bs': bs}
+                    print(f"{YEL}[{ts()}] 🔄 استئناف {s} [{md}] | شراء: {bs} @ {ent:.6f}{RST}", flush=True)
+except Exception as e: print(f"{RED}[{ts()}] تنبيه: {e}{RST}", flush=True)
 
 while True:
-    try: step()
-    except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True)
-    time.sleep(5)
-                                                                                                  
+    try:
+        if chr_s() != st.get('hr'):
+            print(f"{MAG}[{fts()}] ⏰ تقرير الساعة {st['hr']} | ربح الساعة: {st['hw']} | الكلي: #{st['wins']} (+${st['usd']:.2f}){RST}", flush=True)
+            st['hr'] = chr_s(); st['ht'] = 0; st['hw'] = 0; save_st(st)
+        tickers = ex.fetch_tickers()
+        for s in list(pos.keys()):
+            x = pos[s]; cp = tickers.get(s, {}).get('last') or ex.fetch_ticker(s)['last']
+            pnl = ((cp - x['e']) / x['e']) * 100.0
+            if pnl > x['pk']: x['pk'] = pnl
+            tps, trd = (100.0, 8.0) if x['m'] == 'CRASH' else (2.0, 0.4)
+            if x['pk'] >= tps and (x['pk'] - pnl) >= trd:
+                sq = min(x['amt'], ex.fetch_balance().get(s.split('/')[0], {}).get('free', 0))
+                if sq * cp >= 3.0:
+                    sell_now(s, sq); st['wins'] += 1; st['hw'] += 1; net = (cp - x['e']) * sq; st['usd'] += max(0.0, net)
+                    print(f"{GRN}🏆 [الصفقة الناجحة #{st['wins']}] {s} ({x['m']}) | شراء: {x['bs']} -> بيع: {fts()} ({dur_s(time.time()-x['bt'])}) | ربح: {pnl:+.2f}% (+${net:.2f}) | الإجمالي: #{st['wins']} (+${st['usd']:.2f}){RST}", flush=True)
+                st['sold'][s] = time.time(); st['meta'].pop(s, None); del pos[s]; save_st(st)
+        co = sum(1 for v in pos.values() if v['m'] == 'CRASH'); fo = sum(1 for v in pos.values() if v['m'] == 'FAST')
+        nc, nf = (co < 1 and len(pos) < MAX_OPEN), (fo < 2 and len(pos) < MAX_OPEN and st['ht'] < MAX_HR_FAST)
+        if (nc or nf) and (time.time() - l_scan >= 35):
+            l_scan = time.time()
+            if ex.fetch_balance().get('USDT', {}).get('free', 0) >= 6.0:
+                cpk, fpk = scan_opps(tickers, st, set(pos.keys()), nc, nf)
+                for md, pks in [('CRASH', cpk[:1]), ('FAST', fpk[:MAX_HR_FAST - st['ht']])]:
+                    for _, s, p, dsc in pks:
+                        fu = ex.fetch_balance().get('USDT', {}).get('free', 0)
+                        if len(pos) >= MAX_OPEN or fu < 6.0: break
+                        ap, bq = buy_now(s, p, min(USDT_PER_TRADE, fu * 0.98))
+                        if bq > 0:
+                            bn, bs = time.time(), fts(); pos[s] = {'e': ap, 'amt': bq, 'pk': 0.0, 'm': md, 'bt': bn, 'bs': bs}
+                            st['meta'][s] = {'e': ap, 'm': md, 'bt': bn, 'bs': bs}
+                            if md == 'FAST': st['ht'] += 1
+                            save_st(st); print(f"{WHT}[{bs}] 🎯 [شراء {md}] {s} @ {ap:.6f} | {dsc} | هدف: {'+100%' if md=='CRASH' else '+2%'} Trailing{RST}", flush=True)
+                if not cpk and not fpk: print(f"[{ts()}] 🔍 مراقبة | الناجحة: #{st['wins']} | المفتوحة: {len(pos)}/{MAX_OPEN}", flush=True)
+    except Exception as e: print(f"{RED}[{ts()}] ⚠️ خطأ: {e}{RST}", flush=True)
+    time.sleep(3)
