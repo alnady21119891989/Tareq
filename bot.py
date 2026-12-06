@@ -4,8 +4,8 @@ import ccxt
 
 ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.environ.get('GATE_SECRET_KEY', ''), 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 
-# الإعدادات: بدون وقف خسارة + تجديد العملات كل 6 ساعات + حفظ تلقائي في GitHub
-USDT_PER_TRADE, MAX_OPEN, MAX_HR_FAST, DROP_MIN_PCT, COOLDOWN_HRS = 12.0, 3, 3, 90.0, 6
+# الإعدادات: 25 دولار للصفقة + بدون وقف خسارة + تجديد العملات كل 6 ساعات + حفظ تلقائي في GitHub
+USDT_PER_TRADE, MAX_OPEN, MAX_HR_FAST, DROP_MIN_PCT, COOLDOWN_HRS = 25.0, 3, 3, 90.0, 6
 SF = 'no_sl_state.json'
 IGNORE = {'USDT', 'GT', 'SNFT1', 'USDC', 'FDUSD', 'DAI', 'USDD', 'USDE', 'USD1', 'PYUSD', 'EURC'}
 BAD_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/', 'ETF')
@@ -94,7 +94,7 @@ def buy_now(sym, p, usdt):
 def sell_now(sym, qty): ex.create_market_sell_order(sym, float(ex.amount_to_precision(sym, qty)))
 
 st = load_st(); pos = {}; l_scan = 0; ex.load_markets()
-print(f"{CYN}[{fts()}] 🛡️ البوت يعمل (بدون وقف خسارة + GitHub Sync) | الناجحة: #{st['wins']} | الأرباح: +${st['usd']:.2f}{RST}", flush=True)
+print(f"{CYN}[{fts()}] 🛡️ البوت يعمل ($25/صفقة | بدون وقف خسارة | GitHub Sync) | الناجحة: #{st['wins']} | الأرباح: +${st['usd']:.2f}{RST}", flush=True)
 
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
@@ -144,3 +144,4 @@ while True:
                 if not cpk and not fpk: print(f"[{ts()}] 🔍 مراقبة | الناجحة: #{st['wins']} | المفتوحة: {len(pos)}/{MAX_OPEN}", flush=True)
     except Exception as e: print(f"{RED}[{ts()}] ⚠️ خطأ: {e}{RST}", flush=True)
     time.sleep(3)
+    
