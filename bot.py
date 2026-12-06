@@ -46,8 +46,8 @@ def pick_top5(tickers):
     for s, d in tickers.items():
         if not s.endswith('/USDT') or not clean(s): continue
         p, chg, vol, lo, hi = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low'), d.get('high')
-        if not p or vol is None or not (80000<=vol<=15000000) or not lo or not hi or hi<=lo or chg is None: continue
-        if 0.8 <= chg <= 14.0 and 0.25 <= (p - lo) / (hi - lo) <= 0.65: cands.append((chg * 2 + (vol / 500000.0), s, p))
+        if not p or vol is None or not (80000<=vol<=8000000) or not lo or not hi or hi<=lo or chg is None: continue
+        if 1.0 <= chg <= 14.0 and 0.25 <= (p - lo) / (hi - lo) <= 0.65: cands.append((chg * 5 + (vol / 3000000.0), s, p))
     cands.sort(reverse=True); picks = {}
     for _, s, p in cands[:20]:
         try:
@@ -71,7 +71,7 @@ def buy_lim(sym, p, usdt):
     ex.cancel_order(o['id'], sym); return None, 0, 0
 
 st = load_st(); pos, trk_t = {}, 0
-print(f"{CYN}[{ts()}] FULL-HOUR SNIPER (No 1h Pump >3% | $25 | +2.0% Trailing) Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] FAST-MOVER TOP-5 SNIPER ($25 | +2.0% Trailing) Starting...{RST}", flush=True)
 ex.load_markets()
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
@@ -96,7 +96,7 @@ def step():
             det = " | ".join(f"{COLS[i%5]}{k}:{'✅' if v['won'] else '❌'}({v['pk']:+.2f}%){RST}" for i, (k, v) in enumerate(st['picks'].items()))
             print(f"{CYN}=========================================\n⏰ [تقرير الساعة {st['hr']}] الناجحة: {w_cnt}/{tot_c} ({pct}%) | الكلي: {st['aw']}/{st['at']}\n📊 {det}\n========================================={RST}", flush=True)
         new_p = pick_top5(tickers); st['hr'] = cur_hr; st['picks'] = new_p
-        print(f"{WHT}🚀 [أقوى 5 عملات للساعة {cur_hr}] (بدون صعود >3% بآخر ساعة | +2.0% Trailing):{RST}", flush=True)
+        print(f"{WHT}🚀 [أسرع 5 عملات صاعدة للساعة {cur_hr}] (+2.0% Trailing):{RST}", flush=True)
         for i, (k, v) in enumerate(new_p.items()): print(f"{COLS[i%5]}   #{i+1} {k} | السعر: {v['p']} | الهدف (+2.0%): {v['p']*1.02:.7f}{RST}", flush=True)
         if new_p and not pos and ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
             top1 = next(iter(new_p)); ap, fl, _ = buy_lim(top1, new_p[top1]['p'], USDT_AMT)
@@ -128,3 +128,4 @@ while True:
     try: step()
     except Exception as e: print(f"{RED}[{ts()}] Err: {e}{RST}", flush=True)
     time.sleep(5)
+            
