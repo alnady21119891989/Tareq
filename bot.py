@@ -67,8 +67,8 @@ def buy_lim(sym, p, usdt):
     ex.cancel_order(o['id'], sym); return None, 0, 0
 
 sd = load_st(); cur_day = sd.get('day', day_str())
-pos, sim, hist, alt, wins, tot, rt, st_t = {}, sd.get('sim', {}), {}, {}, sd.get('wins', 0), sd.get('tot', 0), time.time(), 0
-print(f"{CYN}[{ts()}] TREND-SHIELD SCALPER (Many & Safe Trades | +2.8% Tgt) Starting...{RST}", flush=True)
+pos, sim, hist, alt, wins, tot, rt, st_t, trk_t = {}, sd.get('sim', {}), {}, {}, sd.get('wins', 0), sd.get('tot', 0), time.time(), 0, 0
+print(f"{CYN}[{ts()}] TREND-SHIELD SCALPER (Live % Movement + +2.8% Tgt) Starting...{RST}", flush=True)
 ex.load_markets()
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
@@ -85,7 +85,7 @@ try:
 except Exception: pass
 
 def step():
-    global cur_day, rt, st_t, wins, tot
+    global cur_day, rt, st_t, trk_t, wins, tot
     if day_str() != cur_day: cur_day = day_str(); wins = 0; tot = 0; save_st(cur_day, sim, wins, tot)
     if time.time() - rt > 900: ex.load_markets(True); rt = time.time()
     if time.time() - st_t > 900:
@@ -94,19 +94,24 @@ def step():
     for s in list(pos.keys()):
         x = pos[s]; cp = ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry'])/x['entry'])*100
         if pnl > x.get('pk_pnl', 0.0): x['pk_pnl'] = pnl
-        print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | TgtP:{x['entry']*1.028:.7f} | PnL:{pnl:.2f}% | Peak:{x['pk_pnl']:.2f}% {'🎯' if x['pk_pnl']>=2.8 else ''}", flush=True)
+        print(f"[{ts()}] [{s}] P:{cp} | Avg:{x['entry']:.7f} | TgtP:{x['entry']*1.028:.7f} | PnL:{pnl:+.2f}% | Peak:{x['pk_pnl']:+.2f}% {'🎯' if x['pk_pnl']>=2.8 else ''}", flush=True)
         if x['pk_pnl'] >= 2.8 and (pnl <= x['pk_pnl'] - 0.6 or pnl >= 100.0):
             sq = ex.fetch_balance().get(s.split('/')[0], {}).get('free', 0)
             if sq > 0:
                 ex.create_market_sell_order(s, float(ex.amount_to_precision(s, sq)))
                 wins += 1; save_st(cur_day, sim, wins, tot)
-                print(f"{CYN}[{ts()}] ✅🏆 [نجاح اليوم #{wins}] {s} +{pnl:.2f}%!{RST}", flush=True)
+                print(f"{CYN}[{ts()}] ✅🏆 [نجاح اليوم #{wins}] {s} {pnl:+.2f}%!{RST}", flush=True)
             alt[s] = time.time(); del pos[s]
     tickers = ex.fetch_tickers()
+    show_trk = (time.time() - trk_t >= 30)
+    if show_trk: trk_t = time.time()
     for s in list(sim.keys()):
         if s in tickers and tickers[s].get('last'):
-            cp = tickers[s]['last']; spnl = ((cp - sim[s]['p']) / sim[s]['p']) * 100
-            if spnl >= 2.8: wins += 1; del sim[s]; save_st(cur_day, sim, wins, tot); print(f"{CYN}[{ts()}] 🎯✅ [نجاح اليوم #{wins} من {tot}] {s} وصلت الهدف (+{spnl:.2f}%){RST}", flush=True)
+            cp = tickers[s]['last']; ep = sim[s]['p']; spnl = ((cp - ep) / ep) * 100
+            spk = max(sim[s].get('pk', 0.0), spnl); sim[s]['pk'] = spk
+            if show_trk:
+                print(f"[{ts()}] [TRACK] {s} | Entry:{ep:.7f} | Now:{cp} | TgtP:{ep*1.028:.7f} | PnL:{spnl:+.2f}% | Peak:{spk:+.2f}%", flush=True)
+            if spnl >= 2.8: wins += 1; del sim[s]; save_st(cur_day, sim, wins, tot); print(f"{CYN}[{ts()}] 🎯✅ [نجاح اليوم #{wins} من {tot}] {s} وصلت الهدف ({spnl:+.2f}%){RST}", flush=True)
             elif time.time() - sim[s]['t'] > 21600: del sim[s]; save_st(cur_day, sim, wins, tot)
     for s, d in tickers.items():
         if not s.endswith('/USDT') or s in pos or s in sim or not clean(s): continue
@@ -119,8 +124,8 @@ def step():
             alt[s] = time.time(); tot += 1
             if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
                 ap, fl, _ = buy_lim(s, p, USDT_AMT)
-                if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'pk_pnl': 0.0}; print(f"{GRN}[{ts()}] [SAFE BUY #{tot}] {s} @ {ap:.7f} | TgtP:{ap*1.028:.7f}{RST}", flush=True)
-            else: sim[s] = {'p': p, 't': time.time()}; print(f"{GRN}[{ts()}] [SAFE SIGNAL #{tot}] {s} @ {p} | TgtP:{p*1.028:.7f} - Tracking ({len(sim)} نشطة){RST}", flush=True)
+                if fl > 0: pos[s] = {'entry': ap, 'amt': fl, 'pk_pnl': 0.0}; print(f"{GRN}[{ts()}] [SAFE BUY #{tot}] {s} @ {ap:.7f} | TgtP:{ap*1.028:.7f} (+2.80%){RST}", flush=True)
+            else: sim[s] = {'p': p, 't': time.time(), 'pk': 0.0}; print(f"{GRN}[{ts()}] [SAFE SIGNAL #{tot}] {s} @ {p} | TgtP:{p*1.028:.7f} (+2.80%) - Tracking{RST}", flush=True)
             save_st(cur_day, sim, wins, tot); break
 
 while True:
