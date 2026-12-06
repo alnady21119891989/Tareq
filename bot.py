@@ -41,14 +41,6 @@ def clean(sym):
         return m.get('active', True) and not (dt and ((float(dt)/(1000.0 if float(dt)>1e12 else 1.0)) - time.time())/3600.0 <= 120)
     except Exception: return True
 
-def candle_bounce_ok(sym, p):
-    try:
-        c = ex.fetch_ohlcv(sym, '5m', limit=5)
-        if len(c) < 3: return False
-        co, ch, cl, cc = c[-1][1], c[-1][2], c[-1][3], c[-1][4]
-        return cc > co and p >= cl * 1.003 and (min(co, cc) - cl) >= abs(cc - co) * 0.3
-    except Exception: return False
-
 def pick_top5(tickers):
     cands = []
     for s, d in tickers.items():
@@ -63,7 +55,7 @@ def pick_top5(tickers):
             if not ob['bids'] or not ob['asks'] or ((ob['asks'][0][0]-ob['bids'][0][0])/ob['bids'][0][0])*100 > 0.8: continue
             c = ex.fetch_ohlcv(s, '15m', limit=20)
             if len(c)>=15 and p >= (sum(x[4] for x in c)/len(c)) and c[-1][4] >= c[-1][1]:
-                picks[s] = {'p': p, 'pk': 0.0, 'won': False}
+                picks[s] = {'p': p, 'hi': p, 'lo': p, 'pk': 0.0, 'won': False, 'bought': False}
                 if len(picks) == 5: break
         except Exception: continue
     return picks
@@ -77,19 +69,13 @@ def buy_lim(sym, p, usdt):
     ex.cancel_order(o['id'], sym); return None, 0, 0
 
 st = load_st(); pos, trk_t = {}, 0
-print(f"{CYN}[{ts()}] COLORED TOP-5 SNIPER ($20 Per Trade | +2.5% Trailing) Starting...{RST}", flush=True)
+print(f"{CYN}[{ts()}] FULL-HOUR MULTI-CYCLE SNIPER ($20 | Start + Dip Reloads @ +2.5%) Starting...{RST}", flush=True)
 ex.load_markets()
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
         if c not in IGNORE and amt > 0 and f"{c}/USDT" in ex.markets:
             sym = f"{c}/USDT"; cp = ex.fetch_ticker(sym)['last']
-            if amt*cp >= 3.0:
-                bt = [t for t in ex.fetch_my_trades(sym, limit=30) if t['side']=='buy']; cost, qty = 0.0, 0.0
-                for t in reversed(bt):
-                    cost += t['cost']; qty += t['amount']
-                    if qty >= amt*0.98: break
-                avg_c = (cost/qty) if qty>0 else cp; dca_done = cost > 28.0
-                pos[sym] = {'entry': avg_c, 'amt': amt, 'pk': 0.0, 'dca': dca_done, 'tgt': 5.0 if dca_done else 2.5, 'trl': 0.8 if dca_done else 0.5}
+            if amt*cp >= 3.0: pos[sym] = {'entry': cp, 'amt': amt, 'pk': 0.0}
 except Exception: pass
 
 def step():
@@ -101,31 +87,34 @@ def step():
             pct = int((w_cnt / tot_c) * 100) if tot_c > 0 else 0; st['aw'] += w_cnt; st['at'] += tot_c
             det = " | ".join(f"{COLS[i%5]}{k}:{'✅' if v['won'] else '❌'}({v['pk']:+.2f}%){RST}" for i, (k, v) in enumerate(st['picks'].items()))
             print(f"{CYN}=========================================\n⏰ [تقرير الساعة {st['hr']}] الناجحة: {w_cnt}/{tot_c} ({pct}%) | الكلي: {st['aw']}/{st['at']}\n📊 {det}\n========================================={RST}", flush=True)
-        new_p = pick_top5(tickers); st['hr'] = cur_hr; st['picks'] = new_p; save_st(st)
+        new_p = pick_top5(tickers); st['hr'] = cur_hr; st['picks'] = new_p
         print(f"{WHT}🚀 [أقوى 5 عملات ملونة للساعة {cur_hr}]:{RST}", flush=True)
         for i, (k, v) in enumerate(new_p.items()): print(f"{COLS[i%5]}   #{i+1} {k} | السعر: {v['p']}{RST}", flush=True)
         if new_p and not pos and ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
             top1 = next(iter(new_p)); ap, fl, _ = buy_lim(top1, new_p[top1]['p'], USDT_AMT)
-            if fl > 0: pos[top1] = {'entry': ap, 'amt': fl, 'pk': 0.0, 'dca': False, 'tgt': 2.5, 'trl': 0.5}; print(f"{YEL}[{ts()}] 💰 [BUY #1 ($20)] {top1} @ {ap:.7f} | TgtP:{ap*1.025:.7f} (+2.5%){RST}", flush=True)
+            if fl > 0: new_p[top1]['bought'] = True; pos[top1] = {'entry': ap, 'amt': fl, 'pk': 0.0}; print(f"{YEL}[{ts()}] 💰 [BUY #1 ($20)] {top1} @ {ap:.7f} | TgtP:{ap*1.025:.7f} (+2.5%){RST}", flush=True)
+        save_st(st)
     for s in list(pos.keys()):
         x = pos[s]; cp = tickers.get(s, {}).get('last') or ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry']) / x['entry']) * 100
         if pnl > x['pk']: x['pk'] = pnl
-        print(f"{WHT}[{ts()}] [POS] {s} | Now:{cp} | Avg:{x['entry']:.7f} | TgtP:{x['entry']*(1+x['tgt']/100):.7f} | PnL:{pnl:+.2f}% | Peak:{x['pk']:+.2f}% {'🎯' if x['pk']>=x['tgt'] else ''}{RST}", flush=True)
-        if not x['dca'] and pnl <= -2.5 and candle_bounce_ok(s, cp) and ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
-            _, da, ds = buy_lim(s, cp, USDT_AMT)
-            if da > 0: x['entry'] = ((x['entry']*x['amt'])+ds)/(x['amt']+da); x['amt']+=da; x['dca']=True; x['pk']=0.0; x['tgt']=5.0; x['trl']=0.8; print(f"{YEL}[{ts()}] 🛡️🕯️ [CANDLE DCA ($20)] تعزيز -> Avg:{x['entry']:.7f} | الهدف: +5.0% Trailing{RST}", flush=True)
-        if x['pk'] >= x['tgt'] and (pnl <= x['pk'] - x['trl'] or pnl >= 100.0):
+        print(f"{WHT}[{ts()}] [POS] {s} | Now:{cp} | Avg:{x['entry']:.7f} | TgtP:{x['entry']*1.025:.7f} | PnL:{pnl:+.2f}% | Peak:{x['pk']:+.2f}% {'🎯' if x['pk']>=2.5 else ''}{RST}", flush=True)
+        if x['pk'] >= 2.5 and (pnl <= x['pk'] - 0.5 or pnl >= 100.0):
             sq = ex.fetch_balance().get(s.split('/')[0], {}).get('free', 0)
-            if sq > 0: ex.create_market_sell_order(s, float(ex.amount_to_precision(s, sq))); print(f"{CYN}[{ts()}] ✅🏆 [SOLD] {s} {pnl:+.2f}%!{RST}", flush=True)
+            if sq > 0: ex.create_market_sell_order(s, float(ex.amount_to_precision(s, sq))); print(f"{CYN}[{ts()}] ✅🏆 [SOLD] {s} {pnl:+.2f}%! (جاهز لاصطياد هبوط -2.5% من القائمة){RST}", flush=True)
             del pos[s]
     show = (time.time() - trk_t >= 60)
     if show: trk_t = time.time()
     for i, (s, v) in enumerate(st.get('picks', {}).items()):
         if s in tickers and tickers[s].get('last'):
-            cp = tickers[s]['last']; pnl_r = ((cp - v['p']) / v['p']) * 100
+            cp = tickers[s]['last']; v['hi'] = max(v.get('hi', v['p']), cp); v['lo'] = min(v.get('lo', v['p']), cp)
+            dip = ((v['hi'] - cp) / v['hi']) * 100; bnc = ((cp - v['lo']) / v['lo']) * 100 if v['lo'] > 0 else 0
+            pnl_r = ((cp - v['p']) / v['p']) * 100
             if pnl_r > v['pk']: v['pk'] = pnl_r
+            if not v.get('bought') and not pos and dip >= 2.5 and bnc >= 0.3 and ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
+                ap, fl, _ = buy_lim(s, cp, USDT_AMT)
+                if fl > 0: v['bought'] = True; pos[s] = {'entry': ap, 'amt': fl, 'pk': 0.0}; save_st(st); print(f"{YEL}[{ts()}] 💰 [RELOAD BUY -2.5% ($20)] {s} @ {ap:.7f} | TgtP:{ap*1.025:.7f} (+2.5%){RST}", flush=True)
             if not v['won'] and v['pk'] >= 2.5: v['won'] = True; save_st(st)
-            if show: print(f"{COLS[i%5]}[{ts()}] [#{i+1} {s}] Now:{cp} | PnL:{pnl_r:+.2f}% | Peak:{v['pk']:+.2f}% {'✅' if v['won'] else ''}{RST}", flush=True)
+            if show: print(f"{COLS[i%5]}[{ts()}] [#{i+1} {s}] Now:{cp} | هبوط:-{dip:.2f}% | PnL:{pnl_r:+.2f}% | Peak:{v['pk']:+.2f}% {'💰' if v.get('bought') else ''}{'✅' if v['won'] else ''}{RST}", flush=True)
 
 while True:
     try: step()
