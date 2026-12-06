@@ -45,15 +45,15 @@ def clean(sym):
 def trend_ok(sym, p):
     try:
         ob = ex.fetch_order_book(sym, limit=5)
-        if not ob['bids'] or not ob['asks'] or ((ob['asks'][0][0] - ob['bids'][0][0]) / ob['bids'][0][0]) * 100 > 0.7 or sum(x * y for x, y in ob['bids']) < 300: return False
+        if not ob['bids'] or not ob['asks'] or ((ob['asks'][0][0] - ob['bids'][0][0]) / ob['bids'][0][0]) * 100 > 1.0 or sum(x * y for x, y in ob['bids']) < 150: return False
         tr = ex.fetch_trades(sym, limit=35); ms = time.time() * 1000
-        buys = sum(t['cost'] for t in tr if t['side'] == 'buy' and (ms - t['timestamp']) <= 180000)
-        sells = sum(t['cost'] for t in tr if t['side'] == 'sell' and (ms - t['timestamp']) <= 180000)
-        if buys < 200 or buys < sells * 1.4: return False
+        buys = sum(t['cost'] for t in tr if t['side'] == 'buy' and (ms - t['timestamp']) <= 300000)
+        sells = sum(t['cost'] for t in tr if t['side'] == 'sell' and (ms - t['timestamp']) <= 300000)
+        if buys < 60 or buys < sells * 1.15: return False
         c = ex.fetch_ohlcv(sym, '15m', limit=20)
         if len(c) < 15: return False
         closes = [x[4] for x in c]; co, ch, cl, cc = c[-1][1], c[-1][2], c[-1][3], c[-1][4]
-        return p > (sum(closes) / len(closes)) and cc > co and (ch - cc) <= (cc - co) * 0.6
+        return p >= (sum(closes) / len(closes)) * 0.998 and cc >= co and (ch - cc) <= (cc - co) * 0.8
     except Exception: return False
 
 def buy_lim(sym, p, usdt):
@@ -67,7 +67,7 @@ def buy_lim(sym, p, usdt):
     ex.cancel_order(o['id'], sym); return None, 0, 0
 
 st = load_st()
-pos, hist, alt, rt, trk_t = {}, {}, {}, time.time(), 0
+pos, hist, alt, rt, trk_t, hb_t = {}, {}, {}, time.time(), 0, time.time()
 print(f"{CYN}[{ts()}] 24/7 SCALPER | المسترجع: {len(st['sim'])} مراقبة | اليوم: {st['dw']}/{st['dt']} | الكلي: {st['aw']}/{st['at']}{RST}", flush=True)
 ex.load_markets()
 try:
@@ -85,7 +85,7 @@ try:
 except Exception: pass
 
 def step():
-    global rt, trk_t
+    global rt, trk_t, hb_t
     if hr_str() != st.get('hr'):
         hr_r = int((st['hw'] / st['ht']) * 100) if st['ht'] > 0 else 0
         print(f"{CYN}⏰ [تقرير الساعة {st.get('hr')}] الناجحة: {st['hw']}/{st['ht']} ({hr_r}%) | مراقبة: {len(st['sim'])}{RST}", flush=True)
@@ -95,6 +95,7 @@ def step():
         print(f"{CYN}📅 [تقرير اليوم {st.get('day')}] الناجحة: {st['dw']}/{st['dt']} ({d_r}%) | الكلي: {st['aw']}/{st['at']}{RST}", flush=True)
         st['day'] = day_str(); st['dw'] = 0; st['dt'] = 0; save_st(st, True)
     if time.time() - rt > 900: ex.load_markets(True); rt = time.time()
+    if time.time() - hb_t >= 300: hb_t = time.time(); print(f"[{ts()}] 💓 البوت نشط | اليوم: {st['dw']}/{st['dt']} | مراقبة: {len(st['sim'])}", flush=True)
     for s in list(pos.keys()):
         x = pos[s]; cp = ex.fetch_ticker(s)['last']; pnl = ((cp - x['entry'])/x['entry'])*100
         if pnl > x.get('pk_pnl', 0.0): x['pk_pnl'] = pnl
@@ -116,10 +117,10 @@ def step():
     for s, d in tickers.items():
         if not s.endswith('/USDT') or s in pos or s in st['sim'] or not clean(s): continue
         p, chg, vol, low24, high24 = d.get('last'), d.get('percentage'), d.get('quoteVolume'), d.get('low'), d.get('high')
-        if not p or vol is None or not (100000 <= vol <= 15000000) or not low24 or not high24 or high24 <= low24 or chg is None or time.time() - alt.get(s, 0) <= 900: continue
-        if not (0.5 <= chg <= 12.0) or (p - low24) / (high24 - low24) > 0.65: continue
+        if not p or vol is None or not (40000 <= vol <= 15000000) or not low24 or not high24 or high24 <= low24 or chg is None or time.time() - alt.get(s, 0) <= 600: continue
+        if not (-2.0 <= chg <= 15.0) or (p - low24) / (high24 - low24) > 0.65: continue
         hl = hist.setdefault(s, deque(maxlen=12)); hl.append((p, vol)); op, ov = hl[0]; p2 = ((p - op) / op) * 100
-        if 1.2 <= p2 <= 3.8 and (vol - ov) >= 250 and trend_ok(s, p):
+        if 0.9 <= p2 <= 4.0 and (vol - ov) >= 100 and trend_ok(s, p):
             alt[s] = time.time(); st['ht']+=1; st['dt']+=1; st['at']+=1
             if ex.fetch_balance().get('USDT',{}).get('free',0) >= USDT_AMT:
                 ap, fl, _ = buy_lim(s, p, USDT_AMT)
