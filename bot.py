@@ -4,8 +4,8 @@ import ccxt
 
 ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.environ.get('GATE_SECRET_KEY', ''), 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 
-# الإعدادات: 25 دولار للصفقة + بدون وقف خسارة + تجديد العملات كل 6 ساعات + حفظ تلقائي في GitHub
-USDT_PER_TRADE, MAX_OPEN, MAX_HR_FAST, DROP_MIN_PCT, COOLDOWN_HRS = 25.0, 3, 3, 90.0, 6
+# الإعدادات: مسح 200 عملة + صفقات كثيرة (6/ساعة) + 25 دولار للصفقة + بدون وقف خسارة
+USDT_PER_TRADE, MAX_OPEN, MAX_HR_FAST, DROP_MIN_PCT, COOLDOWN_HRS = 25.0, 3, 6, 90.0, 2
 SF = 'no_sl_state.json'
 IGNORE = {'USDT', 'GT', 'SNFT1', 'USDC', 'FDUSD', 'DAI', 'USDD', 'USDE', 'USD1', 'PYUSD', 'EURC'}
 BAD_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/', 'ETF')
@@ -56,33 +56,36 @@ def is_clean(sym, st):
     return True
 
 def scan_opps(tickers, st, active, need_c, need_f):
+    # توسيع الفلتر ليشمل كل عملة سيولتها فوق 50,000 دولار (مئات العملات)
     cands = [(d['quoteVolume'], s, d['last'], d['percentage'], d.get('low'), d.get('high'))
-             for s, d in tickers.items() if s not in active and is_clean(s, st) and d.get('last') and d.get('percentage') is not None and (d.get('quoteVolume') or 0) >= 400000]
+             for s, d in tickers.items() if s not in active and is_clean(s, st) and d.get('last') and d.get('percentage') is not None and (d.get('quoteVolume') or 0) >= 50000]
     cands.sort(reverse=True); cpicks, fpicks = [], []
-    for vol, sym, p, chg, lo, hi in cands[:50]:
+    # فحص 200 عملة في كل دورة
+    for vol, sym, p, chg, lo, hi in cands[:200]:
         try:
-            ob = ex.fetch_order_book(sym, limit=5)
-            if not ob['bids'] or not ob['asks']: continue
-            sp = ((ob['asks'][0][0] - ob['bids'][0][0]) / ob['bids'][0][0]) * 100.0
-            if sp > 0.7: continue
-            if need_c and not cpicks and vol >= 500000:
+            # 1. فحص العملات المنهارة >90%
+            if need_c and not cpicks and vol >= 150000:
                 d1 = ex.fetch_ohlcv(sym, '1d', limit=120)
                 if len(d1) >= 30:
                     pk = max(x[2] for x in d1); dp = ((pk - p) / pk) * 100.0 if pk > 0 else 0
                     if dp >= DROP_MIN_PCT:
                         l7 = min(x[3] for x in d1[-7:]); bnc = ((p - l7) / l7) * 100.0 if l7 > 0 else 0
-                        av = sum(x[5] for x in d1[-6:-1]) / 5.0
-                        if (5.0 <= bnc <= 35.0) and (d1[-1][4] > d1[-1][1]) and (d1[-1][5] >= av * 1.2):
+                        if (2.0 <= bnc <= 45.0) and (d1[-1][4] > d1[-1][1]):
                             cpicks.append((dp, sym, p, f"انهيار -{dp:.1f}% | ارتداد +{bnc:.1f}%")); continue
-            if need_f and len(fpicks) < 2 and sp <= 0.55 and (-1.0 <= chg <= 11.0) and lo and hi and hi > lo and (0.25 <= (p - lo)/(hi - lo) <= 0.72):
-                c15 = ex.fetch_ohlcv(sym, '15m', limit=16)
-                if len(c15) >= 14:
-                    av = sum(x[5] for x in c15[-13:-1]) / 12.0; cv, pv = c15[-1][5], c15[-2][5]
+
+            # 2. فحص القنص السريع (+2% Trailing)
+            if need_f and len(fpicks) < 2 and (-4.0 <= chg <= 22.0) and lo and hi and hi > lo and (0.10 <= (p - lo)/(hi - lo) <= 0.88):
+                c15 = ex.fetch_ohlcv(sym, '15m', limit=10)
+                if len(c15) >= 8:
+                    av = sum(x[5] for x in c15[-7:-1]) / 6.0; cv = c15[-1][5]
                     hg = ((p - c15[-4][1]) / c15[-4][1]) * 100.0
-                    o, h, l, c = c15[-1][1], c15[-1][2], c15[-1][3], c15[-1][4]
-                    bd = ((c - o) / (h - l)) if h > l else 0; r2 = max(x[2] for x in c15[-9:-1])
-                    if av > 0 and (cv >= av * 2.2 or (cv > pv * 1.5 and cv > av * 1.6)) and (0.4 <= hg <= 3.5) and (p >= r2 * 0.998) and (c > o) and (bd >= 0.55):
-                        vm = cv / av; fpicks.append((vm, sym, p, f"سيولة {vm:.1f}x | صعود +{hg:.2f}%"))
+                    o, c = c15[-1][1], c15[-1][4]; r1 = max(x[2] for x in c15[-5:-1])
+                    if av > 0 and (cv >= av * 1.25) and (0.15 <= hg <= 6.5) and (p >= r1 * 0.992) and (c > o):
+                        ob = ex.fetch_order_book(sym, limit=3)
+                        if ob['bids'] and ob['asks'] and (((ob['asks'][0][0] - ob['bids'][0][0]) / ob['bids'][0][0]) * 100.0) <= 1.0:
+                            vm = cv / av; fpicks.append((vm, sym, p, f"سيولة {vm:.1f}x | صعود +{hg:.2f}%"))
+            if (not need_c or cpicks) and (not need_f or len(fpicks) >= 2):
+                break
         except Exception: continue
     cpicks.sort(reverse=True); fpicks.sort(reverse=True); return cpicks, fpicks
 
@@ -94,7 +97,7 @@ def buy_now(sym, p, usdt):
 def sell_now(sym, qty): ex.create_market_sell_order(sym, float(ex.amount_to_precision(sym, qty)))
 
 st = load_st(); pos = {}; l_scan = 0; ex.load_markets()
-print(f"{CYN}[{fts()}] 🛡️ البوت يعمل ($25/صفقة | بدون وقف خسارة | GitHub Sync) | الناجحة: #{st['wins']} | الأرباح: +${st['usd']:.2f}{RST}", flush=True)
+print(f"{CYN}[{fts()}] 🌐 البوت الشامل يعمل (مسح 200 عملة | $25/صفقة | بدون وقف خسارة) | الناجحة: #{st['wins']} | الأرباح: +${st['usd']:.2f}{RST}", flush=True)
 
 try:
     for c, amt in ex.fetch_balance().get('free', {}).items():
@@ -127,7 +130,7 @@ while True:
                 st['sold'][s] = time.time(); st['meta'].pop(s, None); del pos[s]; save_st(st)
         co = sum(1 for v in pos.values() if v['m'] == 'CRASH'); fo = sum(1 for v in pos.values() if v['m'] == 'FAST')
         nc, nf = (co < 1 and len(pos) < MAX_OPEN), (fo < 2 and len(pos) < MAX_OPEN and st['ht'] < MAX_HR_FAST)
-        if (nc or nf) and (time.time() - l_scan >= 35):
+        if (nc or nf) and (time.time() - l_scan >= 20):
             l_scan = time.time()
             if ex.fetch_balance().get('USDT', {}).get('free', 0) >= 6.0:
                 cpk, fpk = scan_opps(tickers, st, set(pos.keys()), nc, nf)
@@ -141,7 +144,6 @@ while True:
                             st['meta'][s] = {'e': ap, 'm': md, 'bt': bn, 'bs': bs}
                             if md == 'FAST': st['ht'] += 1
                             save_st(st); print(f"{WHT}[{bs}] 🎯 [شراء {md}] {s} @ {ap:.6f} | {dsc} | هدف: {'+100%' if md=='CRASH' else '+2%'} Trailing{RST}", flush=True)
-                if not cpk and not fpk: print(f"[{ts()}] 🔍 مراقبة | الناجحة: #{st['wins']} | المفتوحة: {len(pos)}/{MAX_OPEN}", flush=True)
+                if not cpk and not fpk: print(f"[{ts()}] 🔍 مسح شامل (200 عملة) | الناجحة: #{st['wins']} | المفتوحة: {len(pos)}/{MAX_OPEN}", flush=True)
     except Exception as e: print(f"{RED}[{ts()}] ⚠️ خطأ: {e}{RST}", flush=True)
     time.sleep(3)
-    
