@@ -3,8 +3,8 @@ from datetime import datetime, timezone, timedelta
 import ccxt
 
 ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.environ.get('GATE_SECRET_KEY', ''), 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
-USDT_AMT, MAX_OP, TP_PCT, SL_PCT, CD_MIN = 25.0, 4, 1.2, -1.5, 60
-SF = 'bounce_state.json'
+USDT_AMT, MAX_OP, TP_NORM, TP_DCA, CD_MIN = 25.0, 6, 1.2, 4.0, 60
+SF = 'bounce_no_sl.json'
 IGN = {'USDT','GT','SNFT1','USDC','FDUSD','DAI','USDD','USDE','USD1','PYUSD','EURC','PAXG','XAUT','TAUR','BTC','ETH','XRP','BNB','SOL','ADA','LTC','BCH','TRX','TON','DOT','LINK','XLM','HBAR','AVAX','ATOM','ETC','UNI'}
 BAD_T = ('3L/','3S/','5L/','5S/','UP/','DOWN/','BEAR/','BULL/','ETF')
 BAD_K = ('MEME','DOGE','SHIB','PEPE','FLOKI','BONK','WIF','INU','ELON','TRUMP','MAGA','CAT','DOG','FROG','MOG','BABY','PUP','APE','MONKEY','DUCK','FOX','PIG','WOLF','NEIRO','POPCAT','BRETT','TURBO','BOME','MEW','MYRO','LADYS','WOJAK','CHAD','BET','CASINO','DICE','POKER','LOTTO','ROLL','GAMBLE','WIN','SPIN','SLOT','FUN','LEV','MARGIN','BEAR','BULL','3L','3S','5L','5S','DISC','CD','PUMP','UAI','UNIFAI','LEND','BORROW','LOAN','AAVE','COMP','MKR','YIELD','INTEREST','STAKE','VAULT','GOLD','STOCK','EQUITY','XSTOCK','GSTOCK')
@@ -18,13 +18,13 @@ def load_st():
     try:
         if os.path.exists(SF):
             d = json.load(open(SF))
-            for k, v in [('sold',{}),('meta',{}),('wins',0),('losses',0),('usd',0.0),('w_list',[])]: d.setdefault(k, v)
+            for k, v in [('sold',{}),('meta',{}),('wins',0),('usd',0.0),('w_list',[])]: d.setdefault(k, v)
             return d
     except Exception: pass
-    return {'sold':{},'meta':{},'wins':0,'losses':0,'usd':0.0,'w_list':[]}
+    return {'sold':{},'meta':{},'wins':0,'usd':0.0,'w_list':[]}
 
 def save_st(st):
-    try: json.dump(st, open(SF,'w')); os.system('git config user.name "b" && git config user.email "b@g.c" && git add bounce_state.json && git commit -m "u" >/dev/null 2>&1 && git push >/dev/null 2>&1 &')
+    try: json.dump(st, open(SF,'w')); os.system('git config user.name "b" && git config user.email "b@g.c" && git add bounce_no_sl.json && git commit -m "u" >/dev/null 2>&1 && git push >/dev/null 2>&1 &')
     except Exception: pass
 
 def calc_rsi(c, p=14):
@@ -67,7 +67,7 @@ def scan_ov(tk, st, act):
     return sorted(picks, reverse=True)
 
 st = load_st(); pos = {}; ex.load_markets()
-print(f"{C}[{ts()}] 🎯 بوت القيعان (RSI<32 | TP +{TP_PCT}% | SL {SL_PCT}%) | الناجحة: 🏆 {st['wins']} | الخاسرة: {st['losses']}{X}", flush=True)
+print(f"{C}[{ts()}] 🛡️ بوت القيعان (بدون وقف خسارة | عادي +{TP_NORM}% | بعد التعزيز +{TP_DCA}%) | الناجحة: 🏆 {st['wins']}{X}", flush=True)
 if st['w_list']: print(f"{G}⭐ آخر الصفقات الناجحة: " + " | ".join(st['w_list'][-5:]) + f"{X}", flush=True)
 
 for s, m in list(st['meta'].items()):
@@ -79,21 +79,28 @@ while True:
         tk = ex.fetch_tickers(); lv = []
         for s in list(pos.keys()):
             x = pos[s]; cp = tk.get(s,{}).get('last') or ex.fetch_ticker(s)['last']; pnl = ((cp-x['e'])/x['e'])*100.0
-            lv.append(f"{s}: {G if pnl>=0 else R}{pnl:+.2f}%{X}")
-            if pnl >= TP_PCT or pnl <= SL_PCT:
-                win = pnl >= TP_PCT; sq = x['amt']
+            if not x.get('dca') and pnl <= -3.5:
+                fu = ex.fetch_balance().get('USDT',{}).get('free',0)
+                if x.get('sim'):
+                    aq = USDT_AMT/cp; x['e'] = ((x['e']*x['amt'])+(cp*aq))/(x['amt']+aq); x['amt'] += aq; x['dca'] = True
+                    st['meta'][s] = x; save_st(st); print(f"{Y}[{ts()}] ➕ [تعزيز DCA] {s} @ {cp:.6f} | الهدف الجديد: +{TP_DCA}%{X}", flush=True)
+                elif fu >= 6.0:
+                    o = ex.create_market_buy_order(s, float(ex.amount_to_precision(s, min(USDT_AMT, fu*0.98)/cp))); time.sleep(1.5)
+                    ap = ex.fetch_order(o['id'],s).get('average') or cp; bq = ex.fetch_balance().get(s.split('/')[0],{}).get('free',0)
+                    if bq > x['amt']:
+                        x['e'] = ((x['e']*x['amt'])+(ap*(bq-x['amt'])))/bq; x['amt'] = bq; x['dca'] = True
+                        st['meta'][s] = x; save_st(st); print(f"{Y}[{ts()}] ➕ [تعزيز DCA] {s} @ {ap:.6f} | الهدف الجديد: +{TP_DCA}%{X}", flush=True)
+            tgt = TP_DCA if x.get('dca') else TP_NORM
+            lv.append(f"{s}{'[DCA]' if x.get('dca') else ''}: {G if pnl>=0 else R}{pnl:+.2f}%{X}(هدف:{tgt}%)")
+            if pnl >= tgt:
+                sq = x['amt']
                 if not x.get('sim'):
                     sq = min(sq, ex.fetch_balance().get(s.split('/')[0],{}).get('free',0))
                     if sq*cp>=3.0: ex.create_market_sell_order(s, float(ex.amount_to_precision(s, sq)))
-                net = (cp-x['e'])*sq
-                if win:
-                    st['wins'] += 1; st['usd'] += max(0.0, net)
-                    rec = f"#{st['wins']} {s} (+{pnl:.2f}% | {ts()})"
-                    st['w_list'].append(rec); st['w_list'] = st['w_list'][-20:]
-                    print(f"\n{G}**************************************************\n🏆💰 [صفقة ناجحة مميزة #{st['wins']}] {s}\n⏰ التوقيت: {fts()} | الربح: +{pnl:.2f}% (+${net:.2f})\n📊 السجل الإجمالي: 🏆 {st['wins']} ناجحة / {st['losses']} خاسرة | الصافي: +${st['usd']:.2f}\n**************************************************{X}\n", flush=True)
-                else:
-                    st['losses'] += 1; st['usd'] += net
-                    print(f"{R}🛑 [خسارة] {s} | {pnl:+.2f}% (${net:.2f}) | السجل: 🏆 {st['wins']} / {st['losses']}{X}", flush=True)
+                net = (cp-x['e'])*sq; st['wins'] += 1; st['usd'] += max(0.0, net)
+                rec = f"#{st['wins']} {s} (+{pnl:.2f}% | {ts()})"
+                st['w_list'].append(rec); st['w_list'] = st['w_list'][-20:]
+                print(f"\n{G}**************************************************\n🏆💰 [صفقة ناجحة مميزة #{st['wins']}] {s} {'(بعد التعزيز DCA)' if x.get('dca') else ''}\n⏰ التوقيت: {fts()} | الربح: +{pnl:.2f}% (+${net:.2f})\n📊 إجمالي الصفقات الناجحة: 🏆 {st['wins']} | الصافي: +${st['usd']:.2f}\n**************************************************{X}\n", flush=True)
                 st['sold'][s] = time.time(); st['meta'].pop(s,None); del pos[s]; save_st(st)
         if lv and time.time()-l_mn>=60: l_mn = time.time(); print(f"{C}[{ts()}] 📊 المفتوحة ({len(pos)}/{MAX_OP}): " + " | ".join(lv) + f"{X}", flush=True)
         if len(pos)<MAX_OP and time.time()-l_sc>=25:
@@ -105,8 +112,9 @@ while True:
                     o = ex.create_market_buy_order(s, float(ex.amount_to_precision(s, min(USDT_AMT, fu*0.98)/p))); time.sleep(1.5)
                     ap = ex.fetch_order(o['id'],s).get('average') or p; bq = ex.fetch_balance().get(s.split('/')[0],{}).get('free',0)
                 if bq>0:
-                    pos[s] = {'e':ap,'amt':bq,'sim':sf}; st['meta'][s] = pos[s]; save_st(st)
-                    print(f"{W}[{ts()}] 🎯 {'[محاكاة]' if sf else '[شراء]'} {s} @ {ap:.6f} | {dsc}{X}", flush=True)
-            if not pks: print(f"[{ts()}] 🔍 بحث عن قيعان (RSI<32) | الناجحة: 🏆 {st['wins']} | الخاسرة: {st['losses']} | مفتوحة: {len(pos)}/{MAX_OP}", flush=True)
+                    pos[s] = {'e':ap,'amt':bq,'sim':sf,'dca':False}; st['meta'][s] = pos[s]; save_st(st)
+                    print(f"{W}[{ts()}] 🎯 {'[محاكاة]' if sf else '[شراء]'} {s} @ {ap:.6f} | {dsc} | هدف: +{TP_NORM}%{X}", flush=True)
+            if not pks: print(f"[{ts()}] 🔍 بحث عن قيعان (RSI<32) | الناجحة: 🏆 {st['wins']} | مفتوحة: {len(pos)}/{MAX_OP}", flush=True)
     except Exception as e: print(f"{R}[{ts()}] ⚠️ خطأ: {e}{X}", flush=True)
     time.sleep(3)
+    
