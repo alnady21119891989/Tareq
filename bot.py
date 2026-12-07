@@ -6,7 +6,7 @@ ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.envir
 
 USDT_PER_TRADE, MAX_OPEN, MAX_HR_FAST, DROP_MIN_PCT, COOLDOWN_HRS = 25.0, 3, 6, 90.0, 2
 SF = 'no_sl_state.json'
-IGNORE = {'USDT', 'GT', 'SNFT1', 'USDC', 'FDUSD', 'DAI', 'USDD', 'USDE', 'USD1', 'PYUSD', 'EURC'}
+IGNORE = {'USDT', 'GT', 'SNFT1', 'USDC', 'FDUSD', 'DAI', 'USDD', 'USDE', 'USD1', 'PYUSD', 'EURC', 'PAXG', 'XAUT'}
 BAD_TAGS = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/', 'ETF')
 BANNED_KW = (
     'MEME', 'DOGE', 'SHIB', 'PEPE', 'FLOKI', 'BONK', 'WIF', 'INU', 'ELON', 'TRUMP', 'MAGA',
@@ -14,7 +14,7 @@ BANNED_KW = (
     'NEIRO', 'POPCAT', 'BRETT', 'TURBO', 'BOME', 'MEW', 'MYRO', 'LADYS', 'WOJAK', 'CHAD',
     'BET', 'CASINO', 'DICE', 'POKER', 'LOTTO', 'ROLL', 'GAMBLE', 'WIN', 'SPIN', 'SLOT', 'FUN',
     'LEV', 'MARGIN', 'BEAR', 'BULL', '3L', '3S', '5L', '5S', 'DISC', 'CD', 'PUMP', 'UAI', 'UNIFAI',
-    'LEND', 'BORROW', 'LOAN', 'AAVE', 'COMP', 'MKR', 'YIELD', 'INTEREST', 'STAKE', 'VAULT'
+    'LEND', 'BORROW', 'LOAN', 'AAVE', 'COMP', 'MKR', 'YIELD', 'INTEREST', 'STAKE', 'VAULT', 'GOLD', 'PAXG', 'XAUT'
 )
 GRN, CYN, YEL, RED, WHT, MAG, RST = '\033[1;32m', '\033[1;36m', '\033[1;33m', '\033[1;31m', '\033[1;97m', '\033[1;35m', '\033[0m'
 
@@ -102,7 +102,7 @@ try:
                     m = st['meta'].get(s, {}); ent, md, bt, bs = m.get('e', cp), m.get('m', 'FAST'), m.get('bt', time.time()), m.get('bs', fts())
                     pos[s] = {'e': ent, 'amt': amt, 'pk': 0.0, 'm': md, 'bt': bt, 'bs': bs, 'sim': False}
     for s, m in list(st['meta'].items()):
-        if s not in pos and m.get('sim', False):
+        if s not in pos and m.get('sim', False) and is_clean(s, {'sold': {}}):
             pos[s] = {'e': m['e'], 'amt': USDT_PER_TRADE / m['e'], 'pk': 0.0, 'm': m['m'], 'bt': m['bt'], 'bs': m['bs'], 'sim': True}
 except Exception as e: print(f"{RED}[{ts()}] تنبيه: {e}{RST}", flush=True)
 
@@ -145,4 +145,4 @@ while True:
             if not cpk and not fpk: print(f"[{ts()}] 🔍 مسح 200 عملة [{'محاكاة' if fu<6 else 'حقيقي'} ${fu:.1f}] | الناجحة: #{st['wins']} | المفتوحة: {len(pos)}/{MAX_OPEN}", flush=True)
     except Exception as e: print(f"{RED}[{ts()}] ⚠️ خطأ: {e}{RST}", flush=True)
     time.sleep(3)
-                         
+                  
