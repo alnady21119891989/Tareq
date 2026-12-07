@@ -4,7 +4,7 @@ import ccxt
 
 ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.environ.get('GATE_SECRET_KEY', ''), 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 USDT_AMT, MAX_OP, TP_NORM, TP_DCA, CD_MIN = 25.0, 6, 1.2, 4.0, 20
-SF = 'turbo_fast_v2.json'
+SF = 'real_inflow_v3.json'
 IGN = {'USDT','GT','SNFT1','USDC','FDUSD','DAI','USDD','USDE','USD1','PYUSD','EURC','PAXG','XAUT','TAUR','BTC','ETH','XRP','BNB','SOL','ADA','LTC','BCH','TRX','TON','DOT','LINK','XLM','HBAR','AVAX','ATOM','ETC','UNI','MNT','PI','SUI','WLD','FIL','XDC','STONK','APT','ARB','OP','NEAR','ICP','VET','ALGO','FTM','INJ','TIA','SEI'}
 BAD_T = ('3L/','3S/','5L/','5S/','UP/','DOWN/','BEAR/','BULL/','ETF')
 BAD_K = ('MEME','DOGE','SHIB','PEPE','FLOKI','BONK','WIF','INU','ELON','TRUMP','MAGA','CAT','DOG','FROG','MOG','BABY','PUP','APE','MONKEY','DUCK','FOX','PIG','WOLF','NEIRO','POPCAT','BRETT','TURBO','BOME','MEW','MYRO','LADYS','WOJAK','CHAD','BET','CASINO','DICE','POKER','LOTTO','ROLL','GAMBLE','WIN','SPIN','SLOT','FUN','LEV','MARGIN','BEAR','BULL','3L','3S','5L','5S','DISC','CD','PUMP','UAI','UNIFAI','LEND','BORROW','LOAN','AAVE','COMP','MKR','YIELD','INTEREST','STAKE','VAULT','GOLD','STOCK','EQUITY','XSTOCK','GSTOCK')
@@ -24,7 +24,7 @@ def load_st():
     return {'sold':{},'meta':{},'wins':0,'usd':0.0,'w_list':[]}
 
 def save_st(st):
-    try: json.dump(st, open(SF,'w')); os.system('git config user.name "b" && git config user.email "b@g.c" && git add turbo_fast_v2.json && git commit -m "u" >/dev/null 2>&1 && git push >/dev/null 2>&1 &')
+    try: json.dump(st, open(SF,'w')); os.system('git config user.name "b" && git config user.email "b@g.c" && git add real_inflow_v3.json && git commit -m "u" >/dev/null 2>&1 && git push >/dev/null 2>&1 &')
     except Exception: pass
 
 def clean(s, st):
@@ -38,27 +38,34 @@ def clean(s, st):
         return not (dt and float(dt) > 0)
     except Exception: return False
 
-def scan_fast(tk, st, act):
-    cands = sorted([(d['quoteVolume'],s,d['last'],d['percentage']) for s,d in tk.items() if s not in act and clean(s,st) and d.get('last') and d.get('percentage') is not None and 1.0<=d['percentage']<=25.0 and 150000<=(d.get('quoteVolume') or 0)<=3500000], reverse=True)
+def scan_real_inflow(tk, st, act):
+    # سيولة من 10,000 دولار إلى 3.5 مليون دولار
+    cands = sorted([(d['quoteVolume'],s,d['last'],d['percentage']) for s,d in tk.items() if s not in act and clean(s,st) and d.get('last') and d.get('percentage') is not None and 0.5<=d['percentage']<=25.0 and 10000<=(d.get('quoteVolume') or 0)<=3500000], reverse=True)
     picks = []
-    for vol, s, p, chg in cands[:120]:
+    for vol, s, p, chg in cands[:180]:
         try:
             c5 = ex.fetch_ohlcv(s, '5m', limit=10)
             if len(c5) < 8: continue
-            av5 = sum(x[5] for x in c5[-7:-1]) / 6.0; cv5 = c5[-1][5]; hi_30m = max(x[2] for x in c5[-7:-1])
-            if av5 > 0 and cv5 >= av5 * 2.0 and c5[-1][4] > c5[-1][1] and p >= hi_30m * 0.999:
-                ob = ex.fetch_order_book(s, limit=5)
-                if not ob['bids'] or not ob['asks']: continue
-                sp = ((ob['asks'][0][0] - ob['bids'][0][0]) / ob['bids'][0][0]) * 100.0
-                bv = sum(b[1] for b in ob['bids']); av_ob = sum(a[1] for a in ob['asks'])
-                if sp <= 0.45 and av_ob > 0 and (bv / av_ob) >= 1.4:
-                    picks.append(((cv5/av5) + (bv/av_ob), s, p, f"انفجار 5m:{cv5/av5:.1f}x | OB:{bv/av_ob:.1f}x"))
+            av5 = sum(x[5] for x in c5[-7:-1]) / 6.0; cv5 = c5[-1][5]
+            if not (av5 > 0 and cv5 >= av5 * 1.8 and c5[-1][4] > c5[-1][1]): continue
+            # فحص الصفقات الحقيقية المنفذة للتأكد من دخول سيولة شراء حقيقية (Taker Buy >= 65%)
+            tr = ex.fetch_trades(s, limit=30)
+            if len(tr) < 10: continue
+            buy_usd = sum((t['cost'] or t['price']*t['amount']) for t in tr if t.get('side') == 'buy')
+            tot_usd = sum((t['cost'] or t['price']*t['amount']) for t in tr)
+            if tot_usd < 300 or (buy_usd / tot_usd) < 0.65: continue
+            ob = ex.fetch_order_book(s, limit=5)
+            if not ob['bids'] or not ob['asks']: continue
+            sp = ((ob['asks'][0][0] - ob['bids'][0][0]) / ob['bids'][0][0]) * 100.0
+            if sp <= 0.55:
+                bpct = (buy_usd / tot_usd) * 100.0
+                picks.append(((cv5/av5) + (bpct/20.0), s, p, f"شراء حقيقي {bpct:.0f}% | سيولة 5m:{cv5/av5:.1f}x"))
             if len(picks) >= 3: break
         except Exception: continue
     return sorted(picks, reverse=True)
 
 st = load_st(); pos = {}; ex.load_markets()
-print(f"{C}[{ts()}] 🚀 قناص العملات الخفيفة السريعة (150K-3.5M | هدف +{TP_NORM}%) | الناجحة: 🏆 {st['wins']}{X}", flush=True)
+print(f"{C}[{ts()}] 💎 قناص السيولة الحقيقية (من 10K$ | شراء فعلي >=65% | هدف +{TP_NORM}%) | الناجحة: 🏆 {st['wins']}{X}", flush=True)
 if st['w_list']: print(f"{G}⭐ آخر الصفقات الناجحة: " + " | ".join(st['w_list'][-5:]) + f"{X}", flush=True)
 
 for s, m in list(st['meta'].items()):
@@ -95,7 +102,7 @@ while True:
                 st['sold'][s] = time.time(); st['meta'].pop(s,None); del pos[s]; save_st(st)
         if lv and time.time()-l_mn>=60: l_mn = time.time(); print(f"{C}[{ts()}] 📊 المفتوحة ({len(pos)}/{MAX_OP}): " + " | ".join(lv) + f"{X}", flush=True)
         if len(pos)<MAX_OP and time.time()-l_sc>=10:
-            l_sc = time.time(); fu = ex.fetch_balance().get('USDT',{}).get('free',0); pks = scan_fast(tk, st, set(pos.keys()))
+            l_sc = time.time(); fu = ex.fetch_balance().get('USDT',{}).get('free',0); pks = scan_real_inflow(tk, st, set(pos.keys()))
             for _, s, p, dsc in pks:
                 if len(pos)>=MAX_OP: break
                 sf = fu < 6.0; ap, bq = (p, USDT_AMT/p) if sf else (p, 0)
@@ -104,8 +111,8 @@ while True:
                     ap = ex.fetch_order(o['id'],s).get('average') or p; bq = ex.fetch_balance().get(s.split('/')[0],{}).get('free',0)
                 if bq>0:
                     pos[s] = {'e':ap,'amt':bq,'sim':sf,'dca':False}; st['meta'][s] = pos[s]; save_st(st)
-                    print(f"{W}[{ts()}] ⚡ {'[محاكاة]' if sf else '[شراء سريع]'} {s} @ {ap:.6f} | {dsc} | هدف: +{TP_NORM}%{X}", flush=True)
-            if not pks: print(f"[{ts()}] 🔍 مسح العملات الخفيفة (150K-3.5M) | الناجحة: 🏆 {st['wins']} | مفتوحة: {len(pos)}/{MAX_OP}", flush=True)
+                    print(f"{W}[{ts()}] ⚡ {'[محاكاة]' if sf else '[شراء حقيقي]'} {s} @ {ap:.6f} | {dsc} | هدف: +{TP_NORM}%{X}", flush=True)
+            if not pks: print(f"[{ts()}] 🔍 فحص السيولة الحقيقية (10K+) | الناجحة: 🏆 {st['wins']} | مفتوحة: {len(pos)}/{MAX_OP}", flush=True)
     except Exception as e: print(f"{R}[{ts()}] ⚠️ خطأ: {e}{X}", flush=True)
     time.sleep(2)
-    
+            
