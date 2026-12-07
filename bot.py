@@ -1,10 +1,10 @@
-import os, time, json
+import os, time, json, math
 from datetime import datetime, timezone, timedelta
 import ccxt
 
 ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.environ.get('GATE_SECRET_KEY', ''), 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
-USDT_AMT, MAX_OP, TP_NORM, TP_DCA, CD_MIN = 25.0, 6, 1.2, 4.0, 60
-SF = 'bounce_no_sl.json'
+USDT_AMT, MAX_OP, TP_NORM, TP_DCA, CD_MIN = 25.0, 8, 1.2, 4.0, 20
+SF = 'scalp_turbo_state.json'
 IGN = {'USDT','GT','SNFT1','USDC','FDUSD','DAI','USDD','USDE','USD1','PYUSD','EURC','PAXG','XAUT','TAUR','BTC','ETH','XRP','BNB','SOL','ADA','LTC','BCH','TRX','TON','DOT','LINK','XLM','HBAR','AVAX','ATOM','ETC','UNI'}
 BAD_T = ('3L/','3S/','5L/','5S/','UP/','DOWN/','BEAR/','BULL/','ETF')
 BAD_K = ('MEME','DOGE','SHIB','PEPE','FLOKI','BONK','WIF','INU','ELON','TRUMP','MAGA','CAT','DOG','FROG','MOG','BABY','PUP','APE','MONKEY','DUCK','FOX','PIG','WOLF','NEIRO','POPCAT','BRETT','TURBO','BOME','MEW','MYRO','LADYS','WOJAK','CHAD','BET','CASINO','DICE','POKER','LOTTO','ROLL','GAMBLE','WIN','SPIN','SLOT','FUN','LEV','MARGIN','BEAR','BULL','3L','3S','5L','5S','DISC','CD','PUMP','UAI','UNIFAI','LEND','BORROW','LOAN','AAVE','COMP','MKR','YIELD','INTEREST','STAKE','VAULT','GOLD','STOCK','EQUITY','XSTOCK','GSTOCK')
@@ -24,15 +24,26 @@ def load_st():
     return {'sold':{},'meta':{},'wins':0,'usd':0.0,'w_list':[]}
 
 def save_st(st):
-    try: json.dump(st, open(SF,'w')); os.system('git config user.name "b" && git config user.email "b@g.c" && git add bounce_no_sl.json && git commit -m "u" >/dev/null 2>&1 && git push >/dev/null 2>&1 &')
+    try: json.dump(st, open(SF,'w')); os.system('git config user.name "b" && git config user.email "b@g.c" && git add scalp_turbo_state.json && git commit -m "u" >/dev/null 2>&1 && git push >/dev/null 2>&1 &')
     except Exception: pass
 
-def calc_rsi(c, p=14):
-    if len(c) < p + 1: return 50
-    g = [max(c[i]-c[i-1], 0) for i in range(1, len(c))]
-    l = [max(c[i-1]-c[i], 0) for i in range(1, len(c))]
-    ag, al = sum(g[-p:])/p, sum(l[-p:])/p
-    return 100 if al == 0 else 100 - (100 / (1 + ag/al))
+def indicators_5m(c5):
+    closes = [x[4] for x in c5]
+    # 1. حساب RSI السريع (فترة 7)
+    g = [max(closes[i]-closes[i-1], 0) for i in range(1, len(closes))]
+    l = [max(closes[i-1]-closes[i], 0) for i in range(1, len(closes))]
+    ag, al = sum(g[-7:])/7.0, sum(l[-7:])/7.0
+    rsi7 = 100.0 if al == 0 else 100.0 - (100.0 / (1.0 + ag/al))
+    # 2. حساب البولينجر باند (20 شمعة، انحراف 2)
+    win = closes[-20:]
+    sma = sum(win) / 20.0
+    std = math.sqrt(sum((p - sma)**2 for p in win) / 20.0)
+    lower_bb = sma - (2.0 * std)
+    # 3. حساب VWAP اللحظي
+    tp_vol = sum(((x[2]+x[3]+x[4])/3.0) * x[5] for x in c5[-20:])
+    tot_vol = sum(x[5] for x in c5[-20:])
+    vwap = (tp_vol / tot_vol) if tot_vol > 0 else sma
+    return rsi7, lower_bb, vwap
 
 def clean(s, st):
     if not s.endswith('/USDT') or time.time()-st['sold'].get(s,0)<CD_MIN*60 or any(t in s for t in BAD_T): return False
@@ -45,29 +56,35 @@ def clean(s, st):
         return not (dt and float(dt) > 0)
     except Exception: return False
 
-def btc_ok():
-    try: b = ex.fetch_ohlcv('BTC/USDT','15m',limit=4); return len(b)>=4 and b[-1][4] >= b[-3][1]*0.996
-    except Exception: return True
-
-def scan_ov(tk, st, act):
-    if not btc_ok(): return []
-    cands = sorted([(d['quoteVolume'],s,d['last'],d['percentage']) for s,d in tk.items() if s not in act and clean(s,st) and d.get('last') and d.get('percentage') is not None and -8.0<=d['percentage']<=5.0 and 500000<=(d.get('quoteVolume') or 0)<=40000000], reverse=True)
+def scan_turbo(tk, st, act):
+    cands = sorted([(d['quoteVolume'],s,d['last'],d['percentage']) for s,d in tk.items() if s not in act and clean(s,st) and d.get('last') and d.get('percentage') is not None and -6.0<=d['percentage']<=15.0 and 200000<=(d.get('quoteVolume') or 0)<=35000000], reverse=True)
     picks = []
-    for vol, s, p, chg in cands[:100]:
+    for vol, s, p, chg in cands[:140]:
         try:
-            c15 = ex.fetch_ohlcv(s,'15m',limit=20)
-            if len(c15)<18: continue
-            rsi = calc_rsi([x[4] for x in c15])
-            if rsi<32 and c15[-1][4]>c15[-1][1] and c15[-1][4]>c15[-2][4]:
-                ob = ex.fetch_order_book(s,limit=3)
-                if ob['bids'] and ob['asks'] and ((ob['asks'][0][0]-ob['bids'][0][0])/ob['bids'][0][0])*100<=0.35:
-                    picks.append((35-rsi, s, p, f"RSI:{rsi:.1f}"))
-            if len(picks)>=2: break
+            c5 = ex.fetch_ohlcv(s, '5m', limit=25)
+            if len(c5) < 22: continue
+            rsi7, lower_bb, vwap = indicators_5m(c5)
+            # إشارة دخول مزدوجة سريعة:
+            # أ) ارتداد من قاع البولينجر باند + RSI(7) < 28 + شمعة خضراء
+            # ب) أو اختراق VWAP للأعلى مع زخم شراء
+            cond_bb = (c5[-2][3] <= lower_bb * 1.003 or p <= lower_bb * 1.005) and (rsi7 < 28) and (c5[-1][4] > c5[-1][1])
+            cond_vwap = (c5[-2][4] < vwap and p > vwap) and (45 <= rsi7 <= 65) and (c5[-1][4] > c5[-1][1])
+            if cond_bb or cond_vwap:
+                ob = ex.fetch_order_book(s, limit=5)
+                if not ob['bids'] or not ob['asks']: continue
+                sp = ((ob['asks'][0][0] - ob['bids'][0][0]) / ob['bids'][0][0]) * 100.0
+                bid_vol = sum(b[1] for b in ob['bids'])
+                ask_vol = sum(a[1] for a in ob['asks'])
+                # شرط اختلال دفتر الأوامر: طلبات الشراء أكبر من عروض البيع بـ 1.5 مرة على الأقل
+                if sp <= 0.40 and ask_vol > 0 and (bid_vol / ask_vol) >= 1.5:
+                    reason = f"BB+RSI7:{rsi7:.0f}" if cond_bb else f"VWAP+OB:{bid_vol/ask_vol:.1f}x"
+                    picks.append((bid_vol/ask_vol, s, p, reason))
+            if len(picks) >= 3: break
         except Exception: continue
     return sorted(picks, reverse=True)
 
 st = load_st(); pos = {}; ex.load_markets()
-print(f"{C}[{ts()}] 🛡️ بوت القيعان (بدون وقف خسارة | عادي +{TP_NORM}% | بعد التعزيز +{TP_DCA}%) | الناجحة: 🏆 {st['wins']}{X}", flush=True)
+print(f"{C}[{ts()}] ⚡ بوت السكالبينج الفائق (BB + RSI7 + VWAP + OrderBook) | الناجحة: 🏆 {st['wins']}{X}", flush=True)
 if st['w_list']: print(f"{G}⭐ آخر الصفقات الناجحة: " + " | ".join(st['w_list'][-5:]) + f"{X}", flush=True)
 
 for s, m in list(st['meta'].items()):
@@ -103,8 +120,8 @@ while True:
                 print(f"\n{G}**************************************************\n🏆💰 [صفقة ناجحة مميزة #{st['wins']}] {s} {'(بعد التعزيز DCA)' if x.get('dca') else ''}\n⏰ التوقيت: {fts()} | الربح: +{pnl:.2f}% (+${net:.2f})\n📊 إجمالي الصفقات الناجحة: 🏆 {st['wins']} | الصافي: +${st['usd']:.2f}\n**************************************************{X}\n", flush=True)
                 st['sold'][s] = time.time(); st['meta'].pop(s,None); del pos[s]; save_st(st)
         if lv and time.time()-l_mn>=60: l_mn = time.time(); print(f"{C}[{ts()}] 📊 المفتوحة ({len(pos)}/{MAX_OP}): " + " | ".join(lv) + f"{X}", flush=True)
-        if len(pos)<MAX_OP and time.time()-l_sc>=25:
-            l_sc = time.time(); fu = ex.fetch_balance().get('USDT',{}).get('free',0); pks = scan_ov(tk, st, set(pos.keys()))
+        if len(pos)<MAX_OP and time.time()-l_sc>=12:
+            l_sc = time.time(); fu = ex.fetch_balance().get('USDT',{}).get('free',0); pks = scan_turbo(tk, st, set(pos.keys()))
             for _, s, p, dsc in pks:
                 if len(pos)>=MAX_OP: break
                 sf = fu < 6.0; ap, bq = (p, USDT_AMT/p) if sf else (p, 0)
@@ -113,8 +130,7 @@ while True:
                     ap = ex.fetch_order(o['id'],s).get('average') or p; bq = ex.fetch_balance().get(s.split('/')[0],{}).get('free',0)
                 if bq>0:
                     pos[s] = {'e':ap,'amt':bq,'sim':sf,'dca':False}; st['meta'][s] = pos[s]; save_st(st)
-                    print(f"{W}[{ts()}] 🎯 {'[محاكاة]' if sf else '[شراء]'} {s} @ {ap:.6f} | {dsc} | هدف: +{TP_NORM}%{X}", flush=True)
-            if not pks: print(f"[{ts()}] 🔍 بحث عن قيعان (RSI<32) | الناجحة: 🏆 {st['wins']} | مفتوحة: {len(pos)}/{MAX_OP}", flush=True)
+                    print(f"{W}[{ts()}] ⚡ {'[محاكاة]' if sf else '[شراء سريع]'} {s} @ {ap:.6f} | {dsc} | هدف: +{TP_NORM}%{X}", flush=True)
+            if not pks: print(f"[{ts()}] 🔍 مسح 140 عملة (BB+VWAP+OB) | الناجحة: 🏆 {st['wins']} | مفتوحة: {len(pos)}/{MAX_OP}", flush=True)
     except Exception as e: print(f"{R}[{ts()}] ⚠️ خطأ: {e}{X}", flush=True)
-    time.sleep(3)
-    
+    time.sleep(2)
