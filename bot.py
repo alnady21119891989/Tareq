@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 import ccxt
 
 ex = ccxt.gate({'apiKey': os.environ.get('GATE_API_KEY', ''), 'secret': os.environ.get('GATE_SECRET_KEY', ''), 'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
-USDT_AMT, MAX_OP, MAX_HR, DROP_PCT, CD_MIN, TP_S, TR_D = 25.0, 8, 10, 85.0, 30, 2.0, 0.35
+USDT_AMT, MAX_OP, MAX_HR, DROP_PCT, CD_MIN, TP_S, TR_D = 25.0, 8, 10, 85.0, 30, 1.3, 0.25
 SF = 'smart_flex_state.json'
 IGN = {'USDT','GT','SNFT1','USDC','FDUSD','DAI','USDD','USDE','USD1','PYUSD','EURC','PAXG','XAUT','TAUR'}
 BAD_T = ('3L/','3S/','5L/','5S/','UP/','DOWN/','BEAR/','BULL/','ETF')
@@ -126,3 +126,4 @@ while True:
             if not cpk and not fpk: print(f"[{ts()}] 🔍 مسح 250 عملة [{'محاكاة' if fu<6 else 'حقيقي'} ${fu:.1f}] | الناجحة: #{st['wins']} | المفتوحة: {len(pos)}/{MAX_OP}", flush=True)
     except Exception as e: print(f"{R}[{ts()}] ⚠️ خطأ: {e}{X}", flush=True)
     time.sleep(3)
+                    
