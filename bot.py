@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 import ccxt
 
 ex = ccxt.gate({'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
-USDT_AMT, MAX_OP, TP_START, TRAIL_DROP, SL_PCT, CD_MIN = 20.0, 4, 12.0, 3.0, -3.5, 120
+USDT_AMT, MAX_OP, TP_START, TRAIL_DROP, SL_PCT, CD_MIN = 20.0, 4, 1.3, 0.25, -3.5, 120
 SF = 'pump_demo_30.json'
 IGN = {'USDT','GT','SNFT1','USDC','FDUSD','DAI','USDD','USDE','USD1','PYUSD','EURC','PAXG','XAUT','TAUR','BTC','ETH','XRP','BNB','SOL','ADA','LTC','BCH','TRX','TON','DOT','LINK','XLM','HBAR','AVAX','ATOM','ETC','UNI'}
 BAD_T = ('3L/','3S/','5L/','5S/','UP/','DOWN/','BEAR/','BULL/','ETF')
