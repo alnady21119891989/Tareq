@@ -1,8 +1,8 @@
-import os, time, urllib.request, urllib.parse, urllib.error
+import os, time, urllib.request, urllib.parse
 from datetime import datetime, timezone, timedelta
 import ccxt
 
-TG_TOKEN = '9175339120:AAGd1Unl9Lqsh20Prwt5W2rpKkLgyS9CZMI'
+TG_TOKEN = '9175339120:AAGd1Unl9Lqsh20Prwt5W2rpKkLgyS9CZMI'.replace(' ', '')
 TG_CHAT_ID = '8103906041'
 
 ex = ccxt.gate({'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
@@ -23,7 +23,7 @@ def ts():
 def send_tg(msg):
     print(f"\n🚨 {msg}\n", flush=True)
     try:
-        url = f"https://telegram.org{TG_TOKEN.strip()}/sendMessage"
+        url = f"https://telegram.org{TG_TOKEN}/sendMessage"
         data = urllib.parse.urlencode({'chat_id': TG_CHAT_ID, 'text': msg, 'parse_mode': 'HTML'}).encode()
         urllib.request.urlopen(url, data=data, timeout=10)
         print(f"[{ts()}] ✅ تم إرسال رسالة تيليجرام بنجاح!", flush=True)
@@ -77,4 +77,4 @@ while True:
     except Exception as e:
         print(f"[{ts()}] ⚠️ تنبيه: {e}", flush=True)
     time.sleep(15)
-            
+                
