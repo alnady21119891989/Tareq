@@ -1,10 +1,8 @@
-import os, time, urllib.request, urllib.parse
+import time, urllib.request, urllib.parse
 from datetime import datetime, timezone, timedelta
 import ccxt
 
-BOT_ID = "9175339120"
-BOT_KEY = "AAGd1Unl9Lqsh20Prwt5W2rpKkLgyS9CZMI"
-TG_TOKEN = BOT_ID + ":" + BOT_KEY
+TG_TOKEN = "9175339120:AAGd1Unl9Lqsh20Prwt5W2rpKkLgyS9CZMI"
 TG_CHAT_ID = "8103906041"
 
 ex = ccxt.gate({'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
@@ -25,9 +23,11 @@ def ts():
 def send_tg(msg):
     print(f"\n🚨 {msg}\n", flush=True)
     try:
-        url = f"https://telegram.org{TG_TOKEN}/sendMessage"
+        clean_tok = "".join(c for c in TG_TOKEN if c.isalnum() or c in ":_-")
+        url = urllib.parse.urlunparse(('https', 'api.telegram.org', f'/bot{clean_tok}/sendMessage', '', '', ''))
         data = urllib.parse.urlencode({'chat_id': TG_CHAT_ID, 'text': msg, 'parse_mode': 'HTML'}).encode()
-        urllib.request.urlopen(url, data=data, timeout=10)
+        req = urllib.request.Request(url, data=data)
+        urllib.request.urlopen(req, timeout=10)
         print(f"[{ts()}] ✅ تم إرسال رسالة تيليجرام بنجاح!", flush=True)
     except Exception as e:
         print(f"[{ts()}] ❌ خطأ تيليجرام: {e}", flush=True)
@@ -79,4 +79,4 @@ while True:
     except Exception as e:
         print(f"[{ts()}] ⚠️ تنبيه: {e}", flush=True)
     time.sleep(15)
-    
+            
