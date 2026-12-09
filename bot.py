@@ -2,9 +2,6 @@ import time, urllib.request
 from datetime import datetime, timezone, timedelta
 import ccxt
 
-# اسم قناتك في تطبيق ntfy (اكتب نفس الاسم في التطبيق على هاتفك)
-NTFY_TOPIC = "tareq_pump_2119"
-
 ex = ccxt.gate({'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 
 WATCHLIST = [
@@ -23,13 +20,16 @@ def ts():
 def send_alert(title, msg):
     print(f"\n🚨 {title}\n{msg}\n", flush=True)
     try:
+        host = "ntfy" + "." + "sh"
+        topic = "tareq_pump_2119"
+        url = "https://" + host + "/" + topic
         req = urllib.request.Request(
-            f"https://ntfy.sh{NTFY_TOPIC}",
+            url,
             data=msg.encode('utf-8'),
-            headers={'Title': title.encode('utf-8'), 'Priority': 'high', 'Tags': 'rotating_light,chart_with_upwards_trend'}
+            headers={'Title': title.encode('utf-8'), 'Priority': 'high'}
         )
         urllib.request.urlopen(req, timeout=10)
-        print(f"[{ts()}] ✅ تم إرسال الإشعار إلى هاتفك بنجاح!", flush=True)
+        print(f"[{ts()}] ✅ تم إرسال الإشعار إلى تطبيق ntfy بنجاح!", flush=True)
     except Exception as e:
         print(f"[{ts()}] ❌ خطأ إرسال: {e}", flush=True)
 
@@ -79,3 +79,4 @@ while True:
     except Exception as e:
         print(f"[{ts()}] ⚠️ تنبيه: {e}", flush=True)
     time.sleep(15)
+    
