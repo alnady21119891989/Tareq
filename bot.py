@@ -2,8 +2,10 @@ import os, time, urllib.request, urllib.parse
 from datetime import datetime, timezone, timedelta
 import ccxt
 
-TG_TOKEN = '9175339120:AAGd1Unl9Lqsh20Prwt5W2rpKkLgyS9CZMI'.replace(' ', '')
-TG_CHAT_ID = '8103906041'
+BOT_ID = "9175339120"
+BOT_KEY = "AAGd1Unl9Lqsh20Prwt5W2rpKkLgyS9CZMI"
+TG_TOKEN = BOT_ID + ":" + BOT_KEY
+TG_CHAT_ID = "8103906041"
 
 ex = ccxt.gate({'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 
@@ -77,4 +79,4 @@ while True:
     except Exception as e:
         print(f"[{ts()}] ⚠️ تنبيه: {e}", flush=True)
     time.sleep(15)
-                
+    
