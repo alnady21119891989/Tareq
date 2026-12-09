@@ -3,15 +3,41 @@ from datetime import datetime, timezone, timedelta
 import ccxt
 
 ex = ccxt.gate({'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
+
+# حظر عملات الرافعة المالية، الميم كوين، الإقراض الربوي، الرهانات، والقمار
 BAD_T = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/', 'ETF')
+BAD_K = (
+    # الرافعة المالية والمشتقات
+    'LEV', 'MARGIN', 'BEAR', 'BULL', '3L', '3S', '5L', '5S', '3ULL',
+    # عملات الميم كوين
+    'MEME', 'DOGE', 'SHIB', 'PEPE', 'FLOKI', 'BONK', 'WIF', 'INU', 'ELON',
+    'TRUMP', 'MAGA', 'CAT', 'DOG', 'FROG', 'MOG', 'BABY', 'PUP', 'APE',
+    'MONKEY', 'DUCK', 'FOX', 'PIG', 'WOLF', 'NEIRO', 'POPCAT', 'BRETT',
+    'TURBO', 'BOME', 'MEW', 'MYRO', 'LADYS', 'WOJAK', 'CHAD', 'HOPPY',
+    'SHIRO', 'DUREV', 'CHEEMS', 'COQ', 'TOSHI', 'SPX', 'PNUT', 'ACT',
+    'GOAT', 'MOODENG', 'CHILLGUY', 'FART', 'SLERF', 'BOOK', 'WEN', 'SAMO',
+    'KISHU', 'AKITA', 'HOGE', 'PIT', 'LEASH', 'BONE', 'TREAT',
+    # القمار والكازينو والرهانات واليانصيب
+    'BET', 'CASINO', 'DICE', 'POKER', 'LOTTO', 'LOTTERY', 'ROLL', 'GAMBLE',
+    'GAMBLING', 'WAGER', 'WIN', 'SPIN', 'SLOT', 'JACKPOT', 'ROULETTE',
+    'BINGO', 'PREDICT', 'PREDICTION', 'BOOKIE', 'ODDS', 'SPORTBET', 'FUN',
+    'RLB', 'BCG', 'WINR', 'BETS', 'SHFL', 'CHZ',
+    # الإقراض الربوي والفوائد والعوائد
+    'LEND', 'LENDING', 'BORROW', 'LOAN', 'AAVE', 'COMP', 'COMPOUND', 'MKR',
+    'MAKER', 'VENUS', 'XVS', 'ALPACA', 'ALPA', 'CREAM', 'YIELD', 'INTEREST',
+    'STAKE', 'STAKING', 'VAULT', 'MORPHO', 'EUL', 'EULER', 'RDNT', 'RADIANT',
+    'KAVA', 'JST', 'SUN', 'SPELL', 'QI', 'BENQI', 'TRU', 'TRUEFI', 'MPL',
+    'MAPLE', 'CFG', 'CENTRIFUGE', 'GFI', 'GOLDFINCH', 'PENDLE', 'ETHENA', 'ENA'
+)
 STABLES = {'USDC/USDT', 'FDUSD/USDT', 'DAI/USDT', 'USDD/USDT', 'USDE/USDT', 'USD1/USDT', 'PYUSD/USDT', 'EURC/USDT', 'PAXG/USDT', 'XAUT/USDT'}
 
+# قائمة عملات الحذف النظيفة (بعد إزالة الميم والرافعة والإقراض والرهانات)
 DELIST_WATCH = {
-    'ZKL/USDT', 'FOXY/USDT', 'ARCH/USDT', 'ADAPAD/USDT', 'CWS/USDT',
-    'PLANET/USDT', 'NODE/USDT', 'RVV/USDT', 'BIFIF/USDT', 'ALPA/USDT',
-    'D2T/USDT', 'BTS/USDT', 'DHV/USDT', 'HOPPY/USDT', 'SHIRO/USDT',
-    'STIK/USDT', 'DUREV/USDT', 'AOG/USDT', 'FLY/USDT', 'SMB/USDT',
-    'SWAY/USDT', 'NFE/USDT', 'MART/USDT', 'LOA/USDT', 'ES/USDT'
+    'ZKL/USDT', 'ARCH/USDT', 'ADAPAD/USDT', 'CWS/USDT',
+    'PLANET/USDT', 'NODE/USDT', 'RVV/USDT', 'BIFIF/USDT',
+    'D2T/USDT', 'BTS/USDT', 'DHV/USDT', 'STIK/USDT', 'AOG/USDT',
+    'FLY/USDT', 'SMB/USDT', 'SWAY/USDT', 'NFE/USDT', 'MART/USDT',
+    'LOA/USDT', 'ES/USDT'
 }
 
 prev_data = {}
@@ -20,6 +46,20 @@ alerted = {}
 
 def ts():
     return datetime.now(timezone(timedelta(hours=3))).strftime('%H:%M:%S')
+
+def is_clean_coin(s, m):
+    if not s.endswith('/USDT') or not m.get('active', True) or s in STABLES:
+        return False
+    if any(t in s for t in BAD_T):
+        return False
+    base = s.split('/')[0].upper()
+    if any(k == base or (len(k) >= 4 and k in base) for k in BAD_K):
+        return False
+    inf = m.get('info', {})
+    meta_txt = f"{inf.get('name', '')} {inf.get('tags', '')} {inf.get('category', '')}".upper()
+    if any(k in meta_txt for k in BAD_K):
+        return False
+    return True
 
 def send_alert(title, msg):
     print(f"\n🚨 {title}\n{msg}\n", flush=True)
@@ -46,12 +86,9 @@ def verify_real_inflow(s, limit=40):
     return inflow, outflow, net_flow, buy_pct
 
 ex.load_markets()
-valid_symbols = {
-    s for s, m in ex.markets.items()
-    if s.endswith('/USDT') and m.get('active', True) and s not in STABLES and not any(t in s for t in BAD_T)
-}
+valid_symbols = {s for s, m in ex.markets.items() if is_clean_coin(s, m)}
 
-send_alert("الرادار الشامل يعمل!", "يراقب الآن: عملات الحذف + العملات الميتة + العملات النشطة المرشحة للبامب.")
+send_alert("الرادار المفلتر (20s) يعمل!", f"يراقب {len(valid_symbols)} عملة منقاة (مستبعد: الرافعة، الميم، الإقراض، القمار والرهانات).")
 
 while True:
     try:
@@ -79,19 +116,19 @@ while True:
                 p_jump = ((p - old_p) / old_p) * 100.0 if old_p > 0 else 0
 
                 hist = vol_hist.setdefault(s, [])
-                if len(hist) >= 3 and time.time() - alerted.get(s, 0) >= 1800:
-                    avg_1m = sum(hist) / len(hist)
-                    mult = (delta_v / avg_1m) if avg_1m > 0 else 10.0
+                if len(hist) >= 6 and time.time() - alerted.get(s, 0) >= 1800:
+                    avg_20s = sum(hist) / len(hist)
+                    mult = (delta_v / avg_20s) if avg_20s > 0 else 10.0
 
-                    if is_delist and delta_v >= 60.0 and mult >= 3.0 and p_jump >= 0.6:
+                    if is_delist and delta_v >= 50.0 and mult >= 3.0 and p_jump >= 0.5:
                         cands.append((3, delta_v, mult, s, p, p_jump, chg24, v24, "عملة حذف ST"))
-                    elif is_dead and delta_v >= 80.0 and mult >= 6.0 and p_jump >= 0.8:
+                    elif is_dead and delta_v >= 70.0 and mult >= 6.0 and p_jump >= 0.8:
                         cands.append((2, delta_v, mult, s, p, p_jump, chg24, v24, "عملة ميتة استيقظت"))
-                    elif is_mid and delta_v >= 1000.0 and mult >= 6.0 and 1.5 <= p_jump <= 8.0 and chg24 <= 25.0:
+                    elif is_mid and delta_v >= 600.0 and mult >= 6.0 and 1.2 <= p_jump <= 8.0 and chg24 <= 25.0:
                         cands.append((1, delta_v, mult, s, p, p_jump, chg24, v24, "بامب عملة نشطة"))
 
                 hist.append(delta_v)
-                if len(hist) > 10:
+                if len(hist) > 15:
                     hist.pop(0)
 
             prev_data[s] = (p, v24)
@@ -104,13 +141,13 @@ while True:
                 av = sum(a[1] for a in ob['asks']) if ob['asks'] else 0
                 ob_ratio = (bv / av) if av > 0 else 0
 
-                min_net = 60.0 if prio == 3 else (75.0 if prio == 2 else 800.0)
+                min_net = 50.0 if prio == 3 else (65.0 if prio == 2 else 500.0)
                 min_bpct = 72.0 if prio >= 2 else 70.0
 
                 if net_f >= min_net and bpct >= min_bpct and ob_ratio >= 1.5:
                     alerted[s] = time.time()
                     msg = (
-                        f"السعر: {p} (قفزة دقيقة: +{p_jump:.2f}% | اليوم: {chg24:+.1f}%)\n"
+                        f"السعر: {p} (قفزة 20s: +{p_jump:.2f}% | اليوم: {chg24:+.1f}%)\n"
                         f"صافي التدفق المؤكد (Net Inflow): +${net_f:.2f} (شراء ${inf:.0f} / بيع ${outf:.0f})\n"
                         f"نسبة الشراء الحقيقي: {bpct:.0f}% | تضاعف السيولة: {mult:.1f}x\n"
                         f"سيولة 24h: ${v24:.0f} | قوة الدفتر: {ob_ratio:.1f}x\n"
@@ -120,9 +157,9 @@ while True:
             except Exception:
                 continue
 
-        print(f"[{ts()}] 📡 مسح شامل (حذف + ميتة + نشطة) | المرشحة: {len(cands)}", flush=True)
+        print(f"[{ts()}] ⚡ مسح منقى ({len(valid_symbols)} عملة) | المرشحة: {len(cands)}", flush=True)
     except Exception as e:
         print(f"[{ts()}] ⚠️ تنبيه: {e}", flush=True)
 
-    time.sleep(60)
-    
+    time.sleep(20)
+        
