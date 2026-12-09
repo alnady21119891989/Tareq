@@ -57,15 +57,17 @@ def is_clean_coin(s, m):
         return False
     return True
 
-def send_alert(title, msg):
+def send_alert(title, msg, symbol=None):
     print(f"\n🚨 {title}\n{msg}\n", flush=True)
     try:
         url = "https://" + "ntfy" + "." + "sh" + "/tareq_pump_2119"
-        req = urllib.request.Request(
-            url,
-            data=msg.encode('utf-8'),
-            headers={'Title': title.encode('utf-8'), 'Priority': 'high'}
-        )
+        headers = {'Title': title.encode('utf-8'), 'Priority': 'high'}
+        if symbol:
+            pair = symbol.replace('/', '_')
+            trade_url = f"https://gate.io{pair}"
+            headers['Click'] = trade_url
+            headers['Actions'] = f"view, فتح التداول فورا {symbol}, {trade_url}".encode('utf-8')
+        req = urllib.request.Request(url, data=msg.encode('utf-8'), headers=headers)
         urllib.request.urlopen(req, timeout=10)
     except Exception as e:
         print(f"[{ts()}] ❌ خطأ إرسال: {e}", flush=True)
@@ -84,7 +86,7 @@ def verify_real_inflow(s, limit=40):
 ex.load_markets()
 valid_symbols = {s for s, m in ex.markets.items() if is_clean_coin(s, m)}
 
-send_alert("الرادار الشامل المحدّث يعمل!", f"يراقب {len(valid_symbols)} عملة (حذف + ميتة + عملات نشطة قوية مثل IOTX) كل 20 ثانية.")
+send_alert("الرادار مع الفتح السريع يعمل!", f"يراقب {len(valid_symbols)} عملة منقاة؛ المس أي إشعار لفتح التداول فوراً.")
 
 while True:
     try:
@@ -101,7 +103,6 @@ while True:
 
             is_delist = s in DELIST_WATCH
             is_dead = (v24 <= 15000.0)
-            # رفع سقف العملات النشطة والقوية إلى 50 مليون دولار لالتقاط عملات مثل IOTX
             is_active = (15000.0 < v24 <= 50000000.0)
 
             if not (is_delist or is_dead or is_active):
@@ -150,7 +151,7 @@ while True:
                         f"سيولة 24h: ${v24:.0f} | قوة الدفتر: {ob_ratio:.1f}x\n"
                         f"التوقيت (عدن): {ts()}"
                     )
-                    send_alert(f"[{tag}] سيولة مؤكدة: {s}", msg)
+                    send_alert(f"[{tag}] سيولة مؤكدة: {s}", msg, symbol=s)
             except Exception:
                 continue
 
