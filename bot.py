@@ -1,9 +1,9 @@
-import time, urllib.request, urllib.parse
+import time, urllib.request
 from datetime import datetime, timezone, timedelta
 import ccxt
 
-TG_TOKEN = "9175339120:AAGd1Unl9Lqsh20Prwt5W2rpKkLgyS9CZMI"
-TG_CHAT_ID = "8103906041"
+# اسم قناتك في تطبيق ntfy (اكتب نفس الاسم في التطبيق على هاتفك)
+NTFY_TOPIC = "tareq_pump_2119"
 
 ex = ccxt.gate({'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 
@@ -20,21 +20,22 @@ alerted = {}
 def ts():
     return datetime.now(timezone(timedelta(hours=3))).strftime('%H:%M:%S')
 
-def send_tg(msg):
-    print(f"\n🚨 {msg}\n", flush=True)
+def send_alert(title, msg):
+    print(f"\n🚨 {title}\n{msg}\n", flush=True)
     try:
-        clean_tok = "".join(c for c in TG_TOKEN if c.isalnum() or c in ":_-")
-        url = urllib.parse.urlunparse(('https', 'api.telegram.org', f'/bot{clean_tok}/sendMessage', '', '', ''))
-        data = urllib.parse.urlencode({'chat_id': TG_CHAT_ID, 'text': msg, 'parse_mode': 'HTML'}).encode()
-        req = urllib.request.Request(url, data=data)
+        req = urllib.request.Request(
+            f"https://ntfy.sh{NTFY_TOPIC}",
+            data=msg.encode('utf-8'),
+            headers={'Title': title.encode('utf-8'), 'Priority': 'high', 'Tags': 'rotating_light,chart_with_upwards_trend'}
+        )
         urllib.request.urlopen(req, timeout=10)
-        print(f"[{ts()}] ✅ تم إرسال رسالة تيليجرام بنجاح!", flush=True)
+        print(f"[{ts()}] ✅ تم إرسال الإشعار إلى هاتفك بنجاح!", flush=True)
     except Exception as e:
-        print(f"[{ts()}] ❌ خطأ تيليجرام: {e}", flush=True)
+        print(f"[{ts()}] ❌ خطأ إرسال: {e}", flush=True)
 
 ex.load_markets()
 active_list = [s for s in WATCHLIST if s in ex.markets]
-send_tg(f"📡 <b>رادار البامب المبكر بدأ العمل!</b>\nيراقب الآن {len(active_list)} عملة من قائمة الحذف.")
+send_alert("رادار البامب بدأ العمل!", f"يراقب الآن {len(active_list)} عملة من قائمة الحذف لحظة بلحظة.")
 
 while True:
     try:
@@ -66,17 +67,15 @@ while True:
                 if tot_u >= 150 and buy_pct >= 72 and ob_ratio >= 1.8:
                     alerted[s] = time.time()
                     msg = (
-                        f"🚨 <b>إشارة بداية بامب مبكر: {s}</b>\n"
-                        f"💰 السعر الحالي: <code>{p}</code> ({chg:+.2f}% اليوم)\n"
-                        f"📊 انفجار السيولة (5m): <b>{vol_mult:.1f}x</b> فوق المتوسط\n"
-                        f"🟢 نسبة الشراء الحقيقي: <b>{buy_pct:.0f}%</b> (${buy_u:.0f})\n"
-                        f"🧱 قوة دفتر الأوامر: <b>{ob_ratio:.1f}x</b> لصالح المشترين\n"
-                        f"⏰ التوقيت (عدن): {ts()}"
+                        f"السعر: {p} ({chg:+.2f}% اليوم)\n"
+                        f"انفجار السيولة (5m): {vol_mult:.1f}x فوق المتوسط\n"
+                        f"نسبة الشراء الحقيقي: {buy_pct:.0f}% (${buy_u:.0f})\n"
+                        f"قوة دفتر الأوامر: {ob_ratio:.1f}x لصالح المشترين\n"
+                        f"التوقيت (عدن): {ts()}"
                     )
-                    send_tg(msg)
+                    send_alert(f"بداية بامب مبكر: {s}", msg)
 
         print(f"[{ts()}] 📡 مسح {len(active_list)} عملة من قائمة الحذف...", flush=True)
     except Exception as e:
         print(f"[{ts()}] ⚠️ تنبيه: {e}", flush=True)
     time.sleep(15)
-            
