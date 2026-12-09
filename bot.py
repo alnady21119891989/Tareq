@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 import ccxt
 
 # 1. ضع التوكن الذي نسخته من BotFather هنا مكان الكلمة العربية (أو اتركه إذا أضفته في Secrets):
-MY_TOKEN = 'ضع_التوكن_هنا'
+MY_TOKEN = '9175339120:AAGd1Unl9Lqsh2OPrwt5W2rpKkLgyS9CZMI'
 TG_TOKEN = os.environ.get('TG_TOKEN') or MY_TOKEN
 TG_CHAT_ID = '8103906041'
 
