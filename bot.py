@@ -3,160 +3,125 @@ from datetime import datetime, timezone, timedelta
 import ccxt
 
 ex = ccxt.gate({'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
+BAD_T = ('3L/','3S/','5L/','5S/','UP/','DOWN/','BEAR/','BULL/','ETF')
+BAD_K = ('LEV','MARGIN','BEAR','BULL','3L','3S','5L','5S','3ULL','MEME','DOGE','SHIB','PEPE','FLOKI','BONK','WIF','INU','ELON','TRUMP','MAGA','CAT','DOG','FROG','MOG','BABY','PUP','APE','MONKEY','DUCK','FOX','PIG','WOLF','NEIRO','POPCAT','BRETT','TURBO','BOME','MEW','MYRO','LADYS','WOJAK','CHAD','HOPPY','SHIRO','DUREV','CHEEMS','COQ','TOSHI','SPX','PNUT','ACT','GOAT','MOODENG','CHILLGUY','FART','SLERF','BOOK','WEN','SAMO','KISHU','AKITA','HOGE','PIT','LEASH','BONE','TREAT','BET','CASINO','DICE','POKER','LOTTO','LOTTERY','ROLL','GAMBLE','GAMBLING','WAGER','WIN','SPIN','SLOT','JACKPOT','ROULETTE','BINGO','PREDICT','PREDICTION','BOOKIE','ODDS','SPORTBET','FUN','RLB','BCG','WINR','BETS','SHFL','CHZ','LEND','LENDING','BORROW','LOAN','AAVE','COMP','COMPOUND','MKR','MAKER','VENUS','XVS','ALPACA','ALPA','CREAM','YIELD','INTEREST','STAKE','STAKING','VAULT','MORPHO','EUL','EULER','RDNT','RADIANT','KAVA','JST','SUN','SPELL','QI','BENQI','TRU','TRUEFI','MPL','MAPLE','CFG','CENTRIFUGE','GFI','GOLDFINCH','PENDLE','ETHENA','ENA')
+STABLES = {'USDC/USDT','FDUSD/USDT','DAI/USDT','USDD/USDT','USDE/USDT','USD1/USDT','PYUSD/USDT','EURC/USDT','PAXG/USDT','XAUT/USDT'}
+MAJORS = {'BTC/USDT','ETH/USDT','BNB/USDT','SOL/USDT','XRP/USDT','ADA/USDT','TRX/USDT','TON/USDT','LTC/USDT','BCH/USDT'}
 
-# حظر الرافعة المالية، الميم كوين، الإقراض الربوي، الرهانات، والقمار
-BAD_T = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/', 'ETF')
-BAD_K = (
-    'LEV', 'MARGIN', 'BEAR', 'BULL', '3L', '3S', '5L', '5S', '3ULL',
-    'MEME', 'DOGE', 'SHIB', 'PEPE', 'FLOKI', 'BONK', 'WIF', 'INU', 'ELON',
-    'TRUMP', 'MAGA', 'CAT', 'DOG', 'FROG', 'MOG', 'BABY', 'PUP', 'APE',
-    'MONKEY', 'DUCK', 'FOX', 'PIG', 'WOLF', 'NEIRO', 'POPCAT', 'BRETT',
-    'TURBO', 'BOME', 'MEW', 'MYRO', 'LADYS', 'WOJAK', 'CHAD', 'HOPPY',
-    'SHIRO', 'DUREV', 'CHEEMS', 'COQ', 'TOSHI', 'SPX', 'PNUT', 'ACT',
-    'GOAT', 'MOODENG', 'CHILLGUY', 'FART', 'SLERF', 'BOOK', 'WEN', 'SAMO',
-    'KISHU', 'AKITA', 'HOGE', 'PIT', 'LEASH', 'BONE', 'TREAT',
-    'BET', 'CASINO', 'DICE', 'POKER', 'LOTTO', 'LOTTERY', 'ROLL', 'GAMBLE',
-    'GAMBLING', 'WAGER', 'WIN', 'SPIN', 'SLOT', 'JACKPOT', 'ROULETTE',
-    'BINGO', 'PREDICT', 'PREDICTION', 'BOOKIE', 'ODDS', 'SPORTBET', 'FUN',
-    'RLB', 'BCG', 'WINR', 'BETS', 'SHFL', 'CHZ',
-    'LEND', 'LENDING', 'BORROW', 'LOAN', 'AAVE', 'COMP', 'COMPOUND', 'MKR',
-    'MAKER', 'VENUS', 'XVS', 'ALPACA', 'ALPA', 'CREAM', 'YIELD', 'INTEREST',
-    'STAKE', 'STAKING', 'VAULT', 'MORPHO', 'EUL', 'EULER', 'RDNT', 'RADIANT',
-    'KAVA', 'JST', 'SUN', 'SPELL', 'QI', 'BENQI', 'TRU', 'TRUEFI', 'MPL',
-    'MAPLE', 'CFG', 'CENTRIFUGE', 'GFI', 'GOLDFINCH', 'PENDLE', 'ETHENA', 'ENA'
-)
-STABLES = {'USDC/USDT', 'FDUSD/USDT', 'DAI/USDT', 'USDD/USDT', 'USDE/USDT', 'USD1/USDT', 'PYUSD/USDT', 'EURC/USDT', 'PAXG/USDT', 'XAUT/USDT'}
-MAJORS = {'BTC/USDT', 'ETH/USDT', 'BNB/USDT', 'SOL/USDT', 'XRP/USDT', 'ADA/USDT', 'TRX/USDT', 'TON/USDT', 'LTC/USDT', 'BCH/USDT'}
-
-DELIST_WATCH = {
-    'ZKL/USDT', 'ARCH/USDT', 'ADAPAD/USDT', 'CWS/USDT',
-    'PLANET/USDT', 'NODE/USDT', 'RVV/USDT', 'BIFIF/USDT',
-    'D2T/USDT', 'BTS/USDT', 'DHV/USDT', 'STIK/USDT', 'AOG/USDT',
-    'FLY/USDT', 'SMB/USDT', 'SWAY/USDT', 'NFE/USDT', 'MART/USDT',
-    'LOA/USDT', 'ES/USDT'
+DELIST_TIERS = {
+    'BIFIF/USDT':(35.0,'خفيفة'),'DHV/USDT':(35.0,'خفيفة'),'STIK/USDT':(35.0,'خفيفة'),'AOG/USDT':(35.0,'خفيفة'),
+    'FLY/USDT':(35.0,'خفيفة'),'SMB/USDT':(35.0,'خفيفة'),'SWAY/USDT':(35.0,'خفيفة'),'NFE/USDT':(35.0,'خفيفة'),
+    'MART/USDT':(35.0,'خفيفة'),'LOA/USDT':(35.0,'خفيفة'),'ES/USDT':(35.0,'خفيفة'),
+    'CWS/USDT':(120.0,'متوسطة'),'ADAPAD/USDT':(120.0,'متوسطة'),'D2T/USDT':(120.0,'متوسطة'),
+    'BTS/USDT':(120.0,'متوسطة'),'NODE/USDT':(120.0,'متوسطة'),'RVV/USDT':(120.0,'متوسطة'),
+    'ZKL/USDT':(450.0,'كبيرة'),'ARCH/USDT':(450.0,'كبيرة'),'PLANET/USDT':(450.0,'كبيرة')
 }
 
-prev_data = {}
-vol_hist = {}
-alerted = {}
+prev_data, vol_hist, alerted = {}, {}, {}
 
-def ts():
-    return datetime.now(timezone(timedelta(hours=3))).strftime('%H:%M:%S')
+def ts(): return datetime.now(timezone(timedelta(hours=3))).strftime('%H:%M:%S')
 
-def is_clean_coin(s, m):
-    if not s.endswith('/USDT') or not m.get('active', True) or s in STABLES or s in MAJORS:
-        return False
-    if any(t in s for t in BAD_T):
-        return False
-    base = s.split('/')[0].upper()
-    if any(k == base or (len(k) >= 4 and k in base) for k in BAD_K):
-        return False
+def day_ms():
+    u = datetime.now(timezone.utc)
+    d = u.replace(hour=16, minute=0, second=0, microsecond=0)
+    return int((d - timedelta(days=1) if u < d else d).timestamp() * 1000)
+
+def clean(s, m):
+    if not s.endswith('/USDT') or not m.get('active',True) or s in STABLES or s in MAJORS or any(t in s for t in BAD_T): return False
+    b = s.split('/')[0].upper()
+    if any(k == b or (len(k) >= 4 and k in b) for k in BAD_K): return False
     inf = m.get('info', {})
-    meta_txt = f"{inf.get('name', '')} {inf.get('tags', '')} {inf.get('category', '')}".upper()
-    if any(k in meta_txt for k in BAD_K):
-        return False
-    return True
+    return not any(k in f"{inf.get('name','')} {inf.get('tags','')} {inf.get('category','')}".upper() for k in BAD_K)
 
-def send_alert(title, msg, symbol=None):
+def send_alert(title, msg, sym=None):
     print(f"\n🚨 {title}\n{msg}\n", flush=True)
     try:
         url = "https://" + "ntfy" + "." + "sh" + "/tareq_pump_2119"
-        headers = {'Title': title.encode('utf-8'), 'Priority': 'high'}
-        if symbol:
-            pair = symbol.replace('/', '_')
-            trade_url = f"https://gate.io{pair}"
-            headers['Click'] = trade_url
-            headers['Actions'] = f"view, فتح التداول فورا {symbol}, {trade_url}".encode('utf-8')
-        req = urllib.request.Request(url, data=msg.encode('utf-8'), headers=headers)
-        urllib.request.urlopen(req, timeout=10)
-    except Exception as e:
-        print(f"[{ts()}] ❌ خطأ إرسال: {e}", flush=True)
+        hd = {'Title': title.encode('utf-8'), 'Priority': 'high'}
+        if sym:
+            u = f"https://gate.io{sym.replace('/','_')}"
+            hd['Click'] = u; hd['Actions'] = f"view, فتح التداول {sym}, {u}".encode('utf-8')
+        urllib.request.urlopen(urllib.request.Request(url, data=msg.encode('utf-8'), headers=hd), timeout=10)
+    except Exception as e: print(f"[{ts()}] ❌ خطأ: {e}", flush=True)
 
-def verify_real_inflow(s, limit=40):
-    tr = ex.fetch_trades(s, limit=limit)
-    if len(tr) < 4:
-        return 0.0, 0.0, 0.0, 0.0
-    inflow = sum((t['cost'] or t['price'] * t['amount']) for t in tr if t.get('side') == 'buy')
-    outflow = sum((t['cost'] or t['price'] * t['amount']) for t in tr if t.get('side') == 'sell')
-    net_flow = inflow - outflow
-    tot = inflow + outflow
-    buy_pct = (inflow / tot * 100.0) if tot > 0 else 0.0
-    return inflow, outflow, net_flow, buy_pct
+def netflows(s):
+    tr = ex.fetch_trades(s, limit=150)
+    if not tr: return 0,0,0,0,0,0,0,0
+    nm, dm = int(time.time()*1000), day_ms()
+    i5 = o5 = bc = idy = ody = 0
+    for t in tr:
+        tm = t.get('timestamp') or 0
+        c = t.get('cost') or (t['price']*t['amount'])
+        ib = (t.get('side') == 'buy')
+        if tm >= dm:
+            if ib: idy += c
+            else: ody += c
+        if (nm - tm) <= 300000:
+            if ib: i5 += c; bc += 1
+            else: o5 += c
+    tot = i5 + o5
+    return i5, o5, i5-o5, (i5/tot*100 if tot else 0), bc, idy, ody, idy-ody
 
 ex.load_markets()
-valid_symbols = {s for s, m in ex.markets.items() if is_clean_coin(s, m)}
-
-send_alert("الرادار مع الفتح السريع يعمل!", f"يراقب {len(valid_symbols)} عملة منقاة؛ المس أي إشعار لفتح التداول فوراً.")
+valid = {s for s, m in ex.markets.items() if clean(s, m)}
+delist = sorted([s for s in DELIST_TIERS if s in valid])
+send_alert("رادار Net Inflow اللحظي واليومي يعمل!", f"يراقب {len(delist)} عملة حذف + {len(valid)} عملة منقاة.")
 
 while True:
     try:
         tk = ex.fetch_tickers()
+        for s in delist:
+            if time.time() - alerted.get(s,0) < 1200: continue
+            d = tk.get(s, {}); p = d.get('last'); chg = d.get('percentage') or 0
+            if not p: continue
+            rq, tn = DELIST_TIERS[s]
+            try:
+                i5, o5, n5, bp, bc, idy, ody, ndy = netflows(s)
+                if n5 >= rq and bp >= 75 and bc >= 3 and ndy > 0:
+                    c15 = ex.fetch_ohlcv(s, '15m', limit=2)
+                    op = c15[-1][1] if c15 else p
+                    mv = ((p-op)/op*100) if op else 0
+                    if -1.5 <= mv <= 2.5:
+                        ob = ex.fetch_order_book(s, limit=5)
+                        bv = sum(b[1] for b in ob['bids']) if ob['bids'] else 0
+                        av = sum(a[1] for a in ob['asks']) if ob['asks'] else 0
+                        obr = (bv/av) if av else 0
+                        alerted[s] = time.time()
+                        msg = f"الفئة: {tn} | السعر: {p} (15m:{mv:+.2f}% | اليوم:{chg:+.1f}%)\n⚡ 5m Net: +${n5:.2f} (شراء ${i5:.0f}/بيع ${o5:.0f})\n📅 اليوم Net: +${ndy:.2f} (دخول ${idy:.0f}/خروج ${ody:.0f})\nشراء:{bp:.0f}% ({bc} صفقات) | الدفتر:{obr:.1f}x | {ts()}"
+                        send_alert(f"[تجميع صامت ST - {tn}] {s}", msg, s)
+            except Exception: continue
+
         cands = []
-
-        for s in valid_symbols:
-            d = tk.get(s)
-            if not d: continue
-            p = d.get('last')
-            v24 = d.get('quoteVolume')
-            chg24 = d.get('percentage') or 0
+        for s in valid:
+            if s in DELIST_TIERS: continue
+            d = tk.get(s, {}); p = d.get('last'); v24 = d.get('quoteVolume'); chg = d.get('percentage') or 0
             if not p or v24 is None: continue
-
-            is_delist = s in DELIST_WATCH
-            is_dead = (v24 <= 15000.0)
-            is_active = (15000.0 < v24 <= 50000000.0)
-
-            if not (is_delist or is_dead or is_active):
-                continue
-
+            dead, act = (v24 <= 15000), (15000 < v24 <= 50000000)
+            if not (dead or act): continue
             if s in prev_data:
-                old_p, old_v = prev_data[s]
-                delta_v = max(0.0, v24 - old_v)
-                p_jump = ((p - old_p) / old_p) * 100.0 if old_p > 0 else 0
-
-                hist = vol_hist.setdefault(s, [])
-                if len(hist) >= 6 and time.time() - alerted.get(s, 0) >= 1800:
-                    avg_20s = sum(hist) / len(hist)
-                    mult = (delta_v / avg_20s) if avg_20s > 0 else 10.0
-
-                    if is_delist and delta_v >= 50.0 and mult >= 3.0 and p_jump >= 0.5:
-                        cands.append((3, delta_v, mult, s, p, p_jump, chg24, v24, "عملة حذف ST"))
-                    elif is_dead and delta_v >= 70.0 and mult >= 6.0 and p_jump >= 0.8:
-                        cands.append((2, delta_v, mult, s, p, p_jump, chg24, v24, "عملة ميتة استيقظت"))
-                    elif is_active and delta_v >= 1500.0 and mult >= 6.0 and 1.2 <= p_jump <= 10.0 and chg24 <= 30.0:
-                        cands.append((1, delta_v, mult, s, p, p_jump, chg24, v24, "انفجار عملة قوية"))
-
-                hist.append(delta_v)
-                if len(hist) > 15:
-                    hist.pop(0)
-
+                op, ov = prev_data[s]; dv = max(0.0, v24-ov); pj = ((p-op)/op*100) if op else 0
+                h = vol_hist.setdefault(s, [])
+                if len(h) >= 6 and time.time()-alerted.get(s,0) >= 1800:
+                    av20 = sum(h)/len(h); ml = (dv/av20) if av20 else 10.0
+                    if dead and dv >= 70 and ml >= 6 and 0 <= pj <= 3: cands.append((2, dv, ml, s, p, pj, chg, "عملة ميتة تتجمع"))
+                    elif act and dv >= 1500 and ml >= 6 and 1.2 <= pj <= 10 and chg <= 30: cands.append((1, dv, ml, s, p, pj, chg, "انفجار عملة قوية"))
+                h.append(dv)
+                if len(h) > 15: h.pop(0)
             prev_data[s] = (p, v24)
 
-        for prio, delta_v, mult, s, p, p_jump, chg24, v24, tag in sorted(cands, reverse=True)[:5]:
+        for pr, dv, ml, s, p, pj, chg, tg in sorted(cands, reverse=True)[:4]:
             try:
-                inf, outf, net_f, bpct = verify_real_inflow(s, 40)
+                i5, o5, n5, bp, bc, idy, ody, ndy = netflows(s)
                 ob = ex.fetch_order_book(s, limit=5)
                 bv = sum(b[1] for b in ob['bids']) if ob['bids'] else 0
                 av = sum(a[1] for a in ob['asks']) if ob['asks'] else 0
-                ob_ratio = (bv / av) if av > 0 else 0
-
-                min_net = 50.0 if prio == 3 else (65.0 if prio == 2 else 1000.0)
-                min_bpct = 72.0 if prio >= 2 else 70.0
-
-                if net_f >= min_net and bpct >= min_bpct and ob_ratio >= 1.4:
+                obr = (bv/av) if av else 0
+                if n5 >= (65 if pr==2 else 1000) and bp >= 70 and ndy > 0 and obr >= 1.4:
                     alerted[s] = time.time()
-                    msg = (
-                        f"السعر: {p} (قفزة 20s: +{p_jump:.2f}% | اليوم: {chg24:+.1f}%)\n"
-                        f"صافي التدفق المؤكد (Net Inflow): +${net_f:.2f} (شراء ${inf:.0f} / بيع ${outf:.0f})\n"
-                        f"نسبة الشراء الحقيقي: {bpct:.0f}% | تضاعف السيولة: {mult:.1f}x\n"
-                        f"سيولة 24h: ${v24:.0f} | قوة الدفتر: {ob_ratio:.1f}x\n"
-                        f"التوقيت (عدن): {ts()}"
-                    )
-                    send_alert(f"[{tag}] سيولة مؤكدة: {s}", msg, symbol=s)
-            except Exception:
-                continue
+                    msg = f"السعر: {p} (20s:{pj:+.2f}% | اليوم:{chg:+.1f}%)\n⚡ 5m Net: +${n5:.2f} (شراء ${i5:.0f}/بيع ${o5:.0f})\n📅 اليوم Net: +${ndy:.2f} (دخول ${idy:.0f}/خروج ${ody:.0f})\nشراء:{bp:.0f}% | سيولة:{ml:.1f}x | الدفتر:{obr:.1f}x | {ts()}"
+                    send_alert(f"[{tg}] سيولة مؤكدة: {s}", msg, s)
+            except Exception: continue
 
-        print(f"[{ts()}] ⚡ مسح شامل منقى ({len(valid_symbols)} عملة) | المرشحة: {len(cands)}", flush=True)
-    except Exception as e:
-        print(f"[{ts()}] ⚠️ تنبيه: {e}", flush=True)
-
+        print(f"[{ts()}] 📊 فحص Net Inflow ({len(delist)} حذف + {len(valid)} سوق) | مرشحة: {len(cands)}", flush=True)
+    except Exception as e: print(f"[{ts()}] ⚠️ تنبيه: {e}", flush=True)
     time.sleep(20)
