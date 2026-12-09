@@ -2,9 +2,7 @@ import os, time, urllib.request, urllib.parse, urllib.error
 from datetime import datetime, timezone, timedelta
 import ccxt
 
-# 1. ضع التوكن الذي نسخته من BotFather هنا مكان الكلمة العربية (أو اتركه إذا أضفته في Secrets):
-MY_TOKEN = '9175339120:AAGd1Unl9Lqsh2OPrwt5W2rpKkLgyS9CZMI'
-TG_TOKEN = os.environ.get('TG_TOKEN') or MY_TOKEN
+TG_TOKEN = '9175339120:AAGd1Unl9Lqsh20Prwt5W2rpKkLgyS9CZMI'
 TG_CHAT_ID = '8103906041'
 
 ex = ccxt.gate({'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
@@ -24,18 +22,13 @@ def ts():
 
 def send_tg(msg):
     print(f"\n🚨 {msg}\n", flush=True)
-    if not TG_TOKEN or 'ضع_' in TG_TOKEN:
-        print(f"[{ts()}] ❌ تنبيه: لم تضع التوكن الصحيح في MY_TOKEN!", flush=True)
-        return
     try:
         url = f"https://telegram.org{TG_TOKEN.strip()}/sendMessage"
         data = urllib.parse.urlencode({'chat_id': TG_CHAT_ID, 'text': msg, 'parse_mode': 'HTML'}).encode()
         urllib.request.urlopen(url, data=data, timeout=10)
         print(f"[{ts()}] ✅ تم إرسال رسالة تيليجرام بنجاح!", flush=True)
-    except urllib.error.HTTPError as e:
-        print(f"[{ts()}] ❌ خطأ من تيليجرام ({e.code}): {e.read().decode()}", flush=True)
     except Exception as e:
-        print(f"[{ts()}] ❌ خطأ اتصال: {e}", flush=True)
+        print(f"[{ts()}] ❌ خطأ تيليجرام: {e}", flush=True)
 
 ex.load_markets()
 active_list = [s for s in WATCHLIST if s in ex.markets]
@@ -84,4 +77,4 @@ while True:
     except Exception as e:
         print(f"[{ts()}] ⚠️ تنبيه: {e}", flush=True)
     time.sleep(15)
-    
+            
