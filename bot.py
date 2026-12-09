@@ -4,12 +4,10 @@ import ccxt
 
 ex = ccxt.gate({'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 
-# حظر عملات الرافعة المالية، الميم كوين، الإقراض الربوي، الرهانات، والقمار
+# حظر الرافعة المالية، الميم كوين، الإقراض الربوي، الرهانات، والقمار
 BAD_T = ('3L/', '3S/', '5L/', '5S/', 'UP/', 'DOWN/', 'BEAR/', 'BULL/', 'ETF')
 BAD_K = (
-    # الرافعة المالية والمشتقات
     'LEV', 'MARGIN', 'BEAR', 'BULL', '3L', '3S', '5L', '5S', '3ULL',
-    # عملات الميم كوين
     'MEME', 'DOGE', 'SHIB', 'PEPE', 'FLOKI', 'BONK', 'WIF', 'INU', 'ELON',
     'TRUMP', 'MAGA', 'CAT', 'DOG', 'FROG', 'MOG', 'BABY', 'PUP', 'APE',
     'MONKEY', 'DUCK', 'FOX', 'PIG', 'WOLF', 'NEIRO', 'POPCAT', 'BRETT',
@@ -17,12 +15,10 @@ BAD_K = (
     'SHIRO', 'DUREV', 'CHEEMS', 'COQ', 'TOSHI', 'SPX', 'PNUT', 'ACT',
     'GOAT', 'MOODENG', 'CHILLGUY', 'FART', 'SLERF', 'BOOK', 'WEN', 'SAMO',
     'KISHU', 'AKITA', 'HOGE', 'PIT', 'LEASH', 'BONE', 'TREAT',
-    # القمار والكازينو والرهانات واليانصيب
     'BET', 'CASINO', 'DICE', 'POKER', 'LOTTO', 'LOTTERY', 'ROLL', 'GAMBLE',
     'GAMBLING', 'WAGER', 'WIN', 'SPIN', 'SLOT', 'JACKPOT', 'ROULETTE',
     'BINGO', 'PREDICT', 'PREDICTION', 'BOOKIE', 'ODDS', 'SPORTBET', 'FUN',
     'RLB', 'BCG', 'WINR', 'BETS', 'SHFL', 'CHZ',
-    # الإقراض الربوي والفوائد والعوائد
     'LEND', 'LENDING', 'BORROW', 'LOAN', 'AAVE', 'COMP', 'COMPOUND', 'MKR',
     'MAKER', 'VENUS', 'XVS', 'ALPACA', 'ALPA', 'CREAM', 'YIELD', 'INTEREST',
     'STAKE', 'STAKING', 'VAULT', 'MORPHO', 'EUL', 'EULER', 'RDNT', 'RADIANT',
@@ -30,8 +26,8 @@ BAD_K = (
     'MAPLE', 'CFG', 'CENTRIFUGE', 'GFI', 'GOLDFINCH', 'PENDLE', 'ETHENA', 'ENA'
 )
 STABLES = {'USDC/USDT', 'FDUSD/USDT', 'DAI/USDT', 'USDD/USDT', 'USDE/USDT', 'USD1/USDT', 'PYUSD/USDT', 'EURC/USDT', 'PAXG/USDT', 'XAUT/USDT'}
+MAJORS = {'BTC/USDT', 'ETH/USDT', 'BNB/USDT', 'SOL/USDT', 'XRP/USDT', 'ADA/USDT', 'TRX/USDT', 'TON/USDT', 'LTC/USDT', 'BCH/USDT'}
 
-# قائمة عملات الحذف النظيفة (بعد إزالة الميم والرافعة والإقراض والرهانات)
 DELIST_WATCH = {
     'ZKL/USDT', 'ARCH/USDT', 'ADAPAD/USDT', 'CWS/USDT',
     'PLANET/USDT', 'NODE/USDT', 'RVV/USDT', 'BIFIF/USDT',
@@ -48,7 +44,7 @@ def ts():
     return datetime.now(timezone(timedelta(hours=3))).strftime('%H:%M:%S')
 
 def is_clean_coin(s, m):
-    if not s.endswith('/USDT') or not m.get('active', True) or s in STABLES:
+    if not s.endswith('/USDT') or not m.get('active', True) or s in STABLES or s in MAJORS:
         return False
     if any(t in s for t in BAD_T):
         return False
@@ -88,7 +84,7 @@ def verify_real_inflow(s, limit=40):
 ex.load_markets()
 valid_symbols = {s for s, m in ex.markets.items() if is_clean_coin(s, m)}
 
-send_alert("الرادار المفلتر (20s) يعمل!", f"يراقب {len(valid_symbols)} عملة منقاة (مستبعد: الرافعة، الميم، الإقراض، القمار والرهانات).")
+send_alert("الرادار الشامل المحدّث يعمل!", f"يراقب {len(valid_symbols)} عملة (حذف + ميتة + عملات نشطة قوية مثل IOTX) كل 20 ثانية.")
 
 while True:
     try:
@@ -105,9 +101,10 @@ while True:
 
             is_delist = s in DELIST_WATCH
             is_dead = (v24 <= 15000.0)
-            is_mid = (15000.0 < v24 <= 2000000.0)
+            # رفع سقف العملات النشطة والقوية إلى 50 مليون دولار لالتقاط عملات مثل IOTX
+            is_active = (15000.0 < v24 <= 50000000.0)
 
-            if not (is_delist or is_dead or is_mid):
+            if not (is_delist or is_dead or is_active):
                 continue
 
             if s in prev_data:
@@ -124,8 +121,8 @@ while True:
                         cands.append((3, delta_v, mult, s, p, p_jump, chg24, v24, "عملة حذف ST"))
                     elif is_dead and delta_v >= 70.0 and mult >= 6.0 and p_jump >= 0.8:
                         cands.append((2, delta_v, mult, s, p, p_jump, chg24, v24, "عملة ميتة استيقظت"))
-                    elif is_mid and delta_v >= 600.0 and mult >= 6.0 and 1.2 <= p_jump <= 8.0 and chg24 <= 25.0:
-                        cands.append((1, delta_v, mult, s, p, p_jump, chg24, v24, "بامب عملة نشطة"))
+                    elif is_active and delta_v >= 1500.0 and mult >= 6.0 and 1.2 <= p_jump <= 10.0 and chg24 <= 30.0:
+                        cands.append((1, delta_v, mult, s, p, p_jump, chg24, v24, "انفجار عملة قوية"))
 
                 hist.append(delta_v)
                 if len(hist) > 15:
@@ -141,10 +138,10 @@ while True:
                 av = sum(a[1] for a in ob['asks']) if ob['asks'] else 0
                 ob_ratio = (bv / av) if av > 0 else 0
 
-                min_net = 50.0 if prio == 3 else (65.0 if prio == 2 else 500.0)
+                min_net = 50.0 if prio == 3 else (65.0 if prio == 2 else 1000.0)
                 min_bpct = 72.0 if prio >= 2 else 70.0
 
-                if net_f >= min_net and bpct >= min_bpct and ob_ratio >= 1.5:
+                if net_f >= min_net and bpct >= min_bpct and ob_ratio >= 1.4:
                     alerted[s] = time.time()
                     msg = (
                         f"السعر: {p} (قفزة 20s: +{p_jump:.2f}% | اليوم: {chg24:+.1f}%)\n"
@@ -157,9 +154,8 @@ while True:
             except Exception:
                 continue
 
-        print(f"[{ts()}] ⚡ مسح منقى ({len(valid_symbols)} عملة) | المرشحة: {len(cands)}", flush=True)
+        print(f"[{ts()}] ⚡ مسح شامل منقى ({len(valid_symbols)} عملة) | المرشحة: {len(cands)}", flush=True)
     except Exception as e:
         print(f"[{ts()}] ⚠️ تنبيه: {e}", flush=True)
 
     time.sleep(20)
-        
