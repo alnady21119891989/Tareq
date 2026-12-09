@@ -4,7 +4,7 @@ import ccxt
 
 ex = ccxt.gate({'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 BAD_T = ('3L/','3S/','5L/','5S/','UP/','DOWN/','BEAR/','BULL/','ETF')
-BAD_K = ('LEV','MARGIN','BEAR','BULL','3L','3S','5L','5S','3ULL','MEME','DOGE','SHIB','PEPE','FLOKI','BONK','WIF','INU','ELON','TRUMP','MAGA','CAT','DOG','FROG','MOG','BABY','PUP','APE','MONKEY','DUCK','FOX','PIG','WOLF','NEIRO','POPCAT','BRETT','TURBO','BOME','MEW','MYRO','LADYS','WOJAK','CHAD','HOPPY','SHIRO','DUREV','CHEEMS','COQ','TOSHI','SPX','PNUT','ACT','GOAT','MOODENG','CHILLGUY','FART','SLERF','BOOK','WEN','SAMO','KISHU','AKITA','HOGE','PIT','LEASH','BONE','TREAT','BET','CASINO','DICE','POKER','LOTTO','LOTTERY','ROLL','GAMBLE','GAMBLING','WAGER','WIN','SPIN','SLOT','JACKPOT','ROULETTE','BINGO','PREDICT','PREDICTION','BOOKIE','ODDS','SPORTBET','FUN','RLB','BCG','WINR','BETS','SHFL','CHZ','LEND','LENDING','BORROW','LOAN','AAVE','COMP','COMPOUND','MKR','MAKER','VENUS','XVS','ALPACA','ALPA','CREAM','YIELD','INTEREST','STAKE','STAKING','VAULT','MORPHO','EUL','EULER','RDNT','RADIANT','KAVA','JST','SUN','SPELL','QI','BENQI','TRU','TRUEFI','MPL','MAPLE','CFG','CENTRIFUGE','GFI','GOLDFINCH','PENDLE','ETHENA','ENA')
+BAD_K = ('LEV','MARGIN','BEAR','BULL','3L','3S','5L','5S','3ULL','MEME','DOGE','SHIB','PEPE','FLOKI','BONK','WIF','INU','ELON','TRUMP','MAGA','CAT','DOG','FROG','MOG','BABY','PUP','APE','MONKEY','DUCK','FOX','PIG','WOLF','NEIRO','POPCAT','BRETT','TURBO','BOME','MEW','MYRO','LADYS','WOJAK','CHAD','HOPPY','SHIRO','DUREV','CHEEMS','COQ','TOSHI','SPX','PNUT','ACT','GOAT','MOODENG','CHILLGUY','FART','SLERF','BOOK','WEN','SAMO','KISHU','AKITA','HOGE','PIT','LEASH','BONE','TREAT','BET','CASINO','DICE','POKER','LOTTO','LOTTERY','ROLL','GAMBLE','GAMBLING','WAGER','WIN','SPIN','SLOT','JACKPOT','ROULETTE','BINGO','PREDICT','PREDICTION','BOOKIE','ODDS','SPORTBET','FUN','RLB','BCG','WINR','BETS','SHFL','CHZ','LEND','LENDING','BORROW','LOAN','AAVE','COMP','COMPOUND','MKR','MAKER','VENUS','XVS','ALPACA','ALPA','CREAM','YIELD','INTEREST','STAKE','STAKING','VAULT','MORPHO','EUL','EULER','RDNT','RADIANT','KAVA','JST','SUN','SPELL','QI','BENQI','TRU','TRUEFI','MPL','MAPLE','CFG','CENTRIFUGE','GFI','GOLDFINCH','PENDLE','ETHENA','ENA','STOCK','XSTOCK','EQUITY','GSTOCK')
 STABLES = {'USDC/USDT','FDUSD/USDT','DAI/USDT','USDD/USDT','USDE/USDT','USD1/USDT','PYUSD/USDT','EURC/USDT','PAXG/USDT','XAUT/USDT'}
 MAJORS = {'BTC/USDT','ETH/USDT','BNB/USDT','SOL/USDT','XRP/USDT','ADA/USDT','TRX/USDT','TON/USDT','LTC/USDT','BCH/USDT'}
 
@@ -29,6 +29,7 @@ def day_ms():
 def clean(s, m):
     if not s.endswith('/USDT') or not m.get('active',True) or s in STABLES or s in MAJORS or any(t in s for t in BAD_T): return False
     b = s.split('/')[0].upper()
+    if len(b) >= 5 and b.endswith('X') and b[:-1].isalpha(): return False
     if any(k == b or (len(k) >= 4 and k in b) for k in BAD_K): return False
     inf = m.get('info', {})
     return not any(k in f"{inf.get('name','')} {inf.get('tags','')} {inf.get('category','')}".upper() for k in BAD_K)
@@ -65,7 +66,7 @@ def netflows(s):
 ex.load_markets()
 valid = {s for s, m in ex.markets.items() if clean(s, m)}
 delist = sorted([s for s in DELIST_TIERS if s in valid])
-send_alert("رادار Net Inflow اللحظي واليومي يعمل!", f"يراقب {len(delist)} عملة حذف + {len(valid)} عملة منقاة.")
+send_alert("رادار Net Inflow المحدّث يعمل!", f"يراقب {len(delist)} عملة حذف + {len(valid)} عملة منقاة (تم حظر الأسهم المرمّزة).")
 
 while True:
     try:
