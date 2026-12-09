@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 import ccxt
 
 ex = ccxt.gate({'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
+
 BAD_T = ('3L/','3S/','5L/','5S/','UP/','DOWN/','BEAR/','BULL/','ETF')
 BAD_K = ('LEV','MARGIN','BEAR','BULL','3L','3S','5L','5S','3ULL','MEME','DOGE','SHIB','PEPE','FLOKI','BONK','WIF','INU','ELON','TRUMP','MAGA','CAT','DOG','FROG','MOG','BABY','PUP','APE','MONKEY','DUCK','FOX','PIG','WOLF','NEIRO','POPCAT','BRETT','TURBO','BOME','MEW','MYRO','LADYS','WOJAK','CHAD','HOPPY','SHIRO','DUREV','CHEEMS','COQ','TOSHI','SPX','PNUT','ACT','GOAT','MOODENG','CHILLGUY','FART','SLERF','BOOK','WEN','SAMO','KISHU','AKITA','HOGE','PIT','LEASH','BONE','TREAT','BET','CASINO','DICE','POKER','LOTTO','LOTTERY','ROLL','GAMBLE','GAMBLING','WAGER','WIN','SPIN','SLOT','JACKPOT','ROULETTE','BINGO','PREDICT','PREDICTION','BOOKIE','ODDS','SPORTBET','FUN','RLB','BCG','WINR','BETS','SHFL','CHZ','LEND','LENDING','BORROW','LOAN','AAVE','COMP','COMPOUND','MKR','MAKER','VENUS','XVS','ALPACA','ALPA','CREAM','YIELD','INTEREST','STAKE','STAKING','VAULT','MORPHO','EUL','EULER','RDNT','RADIANT','KAVA','JST','SUN','SPELL','QI','BENQI','TRU','TRUEFI','MPL','MAPLE','CFG','CENTRIFUGE','GFI','GOLDFINCH','PENDLE','ETHENA','ENA','STOCK','XSTOCK','EQUITY','GSTOCK')
 STABLES = {'USDC/USDT','FDUSD/USDT','DAI/USDT','USDD/USDT','USDE/USDT','USD1/USDT','PYUSD/USDT','EURC/USDT','PAXG/USDT','XAUT/USDT'}
@@ -26,9 +27,26 @@ def day_ms():
     d = u.replace(hour=16, minute=0, second=0, microsecond=0)
     return int((d - timedelta(days=1) if u < d else d).timestamp() * 1000)
 
-def clean(s, m):
+def get_other_exchanges_coins():
+    # جمع كل العملات الموجودة في المنصات الكبرى الأخرى لاستبعادها
+    others = set()
+    ex_ids = ['binance', 'bybit', 'okx', 'kucoin', 'bitget', 'mexc', 'htx']
+    for eid in ex_ids:
+        try:
+            e = getattr(ccxt, eid)({'enableRateLimit': True})
+            mk = e.load_markets()
+            for sym, info in mk.items():
+                if info.get('active', True) and info.get('base'):
+                    others.add(info['base'].upper())
+        except Exception:
+            continue
+    return others
+
+def clean(s, m, other_bases):
     if not s.endswith('/USDT') or not m.get('active',True) or s in STABLES or s in MAJORS or any(t in s for t in BAD_T): return False
     b = s.split('/')[0].upper()
+    # استبعاد أي عملة موجودة في أي منصة أخرى (تُبقى الحصرية في Gate.io فقط)
+    if b in other_bases: return False
     if len(b) >= 5 and b.endswith('X') and b[:-1].isalpha(): return False
     if any(k == b or (len(k) >= 4 and k in b) for k in BAD_K): return False
     inf = m.get('info', {})
@@ -63,10 +81,13 @@ def netflows(s):
     tot = i5 + o5
     return i5, o5, i5-o5, (i5/tot*100 if tot else 0), bc, idy, ody, idy-ody
 
+print(f"[{ts()}] 🔍 جاري فحص المنصات الأخرى لعزل العملات الحصرية في Gate.io فقط...", flush=True)
+other_bases = get_other_exchanges_coins()
 ex.load_markets()
-valid = {s for s, m in ex.markets.items() if clean(s, m)}
+valid = {s for s, m in ex.markets.items() if clean(s, m, other_bases)}
 delist = sorted([s for s in DELIST_TIERS if s in valid])
-send_alert("رادار Net Inflow المحدّث يعمل!", f"يراقب {len(delist)} عملة حذف + {len(valid)} عملة منقاة (تم حظر الأسهم المرمّزة).")
+
+send_alert("رادار العملات الحصرية في Gate.io يعمل!", f"تم عزل {len(valid)} عملة حصرية في Gate.io فقط (منها {len(delist)} عملة حذف) غير موجودة في 7 منصات كبرى.")
 
 while True:
     try:
@@ -88,8 +109,8 @@ while True:
                         av = sum(a[1] for a in ob['asks']) if ob['asks'] else 0
                         obr = (bv/av) if av else 0
                         alerted[s] = time.time()
-                        msg = f"الفئة: {tn} | السعر: {p} (15m:{mv:+.2f}% | اليوم:{chg:+.1f}%)\n⚡ 5m Net: +${n5:.2f} (شراء ${i5:.0f}/بيع ${o5:.0f})\n📅 اليوم Net: +${ndy:.2f} (دخول ${idy:.0f}/خروج ${ody:.0f})\nشراء:{bp:.0f}% ({bc} صفقات) | الدفتر:{obr:.1f}x | {ts()}"
-                        send_alert(f"[تجميع صامت ST - {tn}] {s}", msg, s)
+                        msg = f"حصرية في Gate.io | الفئة: {tn}\nالسعر: {p} (15m:{mv:+.2f}% | اليوم:{chg:+.1f}%)\n⚡ 5m Net: +${n5:.2f} (شراء ${i5:.0f}/بيع ${o5:.0f})\n📅 اليوم Net: +${ndy:.2f} (دخول ${idy:.0f}/خروج ${ody:.0f})\nشراء:{bp:.0f}% ({bc} صفقات) | الدفتر:{obr:.1f}x | {ts()}"
+                        send_alert(f"[حصرية Gate - حذف {tn}] {s}", msg, s)
             except Exception: continue
 
         cands = []
@@ -104,8 +125,8 @@ while True:
                 h = vol_hist.setdefault(s, [])
                 if len(h) >= 6 and time.time()-alerted.get(s,0) >= 1800:
                     av20 = sum(h)/len(h); ml = (dv/av20) if av20 else 10.0
-                    if dead and dv >= 70 and ml >= 6 and 0 <= pj <= 3: cands.append((2, dv, ml, s, p, pj, chg, "عملة ميتة تتجمع"))
-                    elif act and dv >= 1500 and ml >= 6 and 1.2 <= pj <= 10 and chg <= 30: cands.append((1, dv, ml, s, p, pj, chg, "انفجار عملة قوية"))
+                    if dead and dv >= 70 and ml >= 6 and 0 <= pj <= 3: cands.append((2, dv, ml, s, p, pj, chg, "حصرية ميتة تتجمع"))
+                    elif act and dv >= 1500 and ml >= 6 and 1.2 <= pj <= 10 and chg <= 30: cands.append((1, dv, ml, s, p, pj, chg, "انفجار حصرية نشطة"))
                 h.append(dv)
                 if len(h) > 15: h.pop(0)
             prev_data[s] = (p, v24)
@@ -119,10 +140,11 @@ while True:
                 obr = (bv/av) if av else 0
                 if n5 >= (65 if pr==2 else 1000) and bp >= 70 and ndy > 0 and obr >= 1.4:
                     alerted[s] = time.time()
-                    msg = f"السعر: {p} (20s:{pj:+.2f}% | اليوم:{chg:+.1f}%)\n⚡ 5m Net: +${n5:.2f} (شراء ${i5:.0f}/بيع ${o5:.0f})\n📅 اليوم Net: +${ndy:.2f} (دخول ${idy:.0f}/خروج ${ody:.0f})\nشراء:{bp:.0f}% | سيولة:{ml:.1f}x | الدفتر:{obr:.1f}x | {ts()}"
+                    msg = f"حصرية في Gate.io | السعر: {p} (20s:{pj:+.2f}% | اليوم:{chg:+.1f}%)\n⚡ 5m Net: +${n5:.2f} (شراء ${i5:.0f}/بيع ${o5:.0f})\n📅 اليوم Net: +${ndy:.2f} (دخول ${idy:.0f}/خروج ${ody:.0f})\nشراء:{bp:.0f}% | سيولة:{ml:.1f}x | الدفتر:{obr:.1f}x | {ts()}"
                     send_alert(f"[{tg}] سيولة مؤكدة: {s}", msg, s)
             except Exception: continue
 
-        print(f"[{ts()}] 📊 فحص Net Inflow ({len(delist)} حذف + {len(valid)} سوق) | مرشحة: {len(cands)}", flush=True)
+        print(f"[{ts()}] 💎 مسح العملات الحصرية في Gate.io ({len(delist)} حذف + {len(valid)} حصرية) | مرشحة: {len(cands)}", flush=True)
     except Exception as e: print(f"[{ts()}] ⚠️ تنبيه: {e}", flush=True)
     time.sleep(20)
+                
