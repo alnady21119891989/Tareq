@@ -1,14 +1,14 @@
-import os, time, urllib.request, urllib.parse
+import os, time, urllib.request, urllib.parse, urllib.error
 from datetime import datetime, timezone, timedelta
 import ccxt
 
-# إعدادات تيليجرام (ضع التوكن ورقم الشات في Secrets على GitHub)
-TG_TOKEN = os.environ.get('TG_TOKEN', '')
-TG_CHAT_ID = os.environ.get('TG_CHAT_ID', '')
+# 1. ضع التوكن الذي نسخته من BotFather هنا مكان الكلمة العربية (أو اتركه إذا أضفته في Secrets):
+MY_TOKEN = 'ضع_التوكن_هنا'
+TG_TOKEN = os.environ.get('TG_TOKEN') or MY_TOKEN
+TG_CHAT_ID = '8103906041'
 
 ex = ccxt.gate({'enableRateLimit': True, 'options': {'defaultType': 'spot'}})
 
-# قائمة عملات الحذف المختارة من صورتيك (مستبعد منها SUSD و PBTC35A البطيئة)
 WATCHLIST = [
     'ZKL/USDT', 'FOXY/USDT', 'ARCH/USDT', 'ADAPAD/USDT', 'CWS/USDT',
     'PLANET/USDT', 'NODE/USDT', 'RVV/USDT', 'BIFIF/USDT', 'ALPA/USDT',
@@ -17,25 +17,29 @@ WATCHLIST = [
     'SWAY/USDT', 'NFE/USDT', 'MART/USDT', 'LOA/USDT', 'ES/USDT'
 ]
 
-G, C, Y, R, W, X = '\033[1;32m', '\033[1;36m', '\033[1;33m', '\033[1;31m', '\033[1;97m', '\033[0m'
-alerted = {} # لمنع تكرار التنبيه لنفس العملة خلال 30 دقيقة
+alerted = {}
 
 def ts():
     return datetime.now(timezone(timedelta(hours=3))).strftime('%H:%M:%S')
 
 def send_tg(msg):
-    print(f"\n{G}🚨 {msg}{X}\n", flush=True)
-    if TG_TOKEN and TG_CHAT_ID:
-        try:
-            url = f"https://telegram.org{TG_TOKEN}/sendMessage"
-            data = urllib.parse.urlencode({'chat_id': TG_CHAT_ID, 'text': msg, 'parse_mode': 'HTML'}).encode()
-            urllib.request.urlopen(url, data=data, timeout=10)
-        except Exception as e:
-            print(f"{R}[{ts()}] خطأ تيليجرام: {e}{X}", flush=True)
+    print(f"\n🚨 {msg}\n", flush=True)
+    if not TG_TOKEN or 'ضع_' in TG_TOKEN:
+        print(f"[{ts()}] ❌ تنبيه: لم تضع التوكن الصحيح في MY_TOKEN!", flush=True)
+        return
+    try:
+        url = f"https://telegram.org{TG_TOKEN.strip()}/sendMessage"
+        data = urllib.parse.urlencode({'chat_id': TG_CHAT_ID, 'text': msg, 'parse_mode': 'HTML'}).encode()
+        urllib.request.urlopen(url, data=data, timeout=10)
+        print(f"[{ts()}] ✅ تم إرسال رسالة تيليجرام بنجاح!", flush=True)
+    except urllib.error.HTTPError as e:
+        print(f"[{ts()}] ❌ خطأ من تيليجرام ({e.code}): {e.read().decode()}", flush=True)
+    except Exception as e:
+        print(f"[{ts()}] ❌ خطأ اتصال: {e}", flush=True)
 
 ex.load_markets()
 active_list = [s for s in WATCHLIST if s in ex.markets]
-send_tg(f"📡 <b>رادار البامب المبكر بدأ العمل!</b>\nيراقب الآن {len(active_list)} عملة من قائمة الحذف لحظة بلحظة.")
+send_tg(f"📡 <b>رادار البامب المبكر بدأ العمل!</b>\nيراقب الآن {len(active_list)} عملة من قائمة الحذف.")
 
 while True:
     try:
@@ -53,7 +57,6 @@ while True:
             cv5 = c5[-1][5]
             vol_mult = (cv5 / av5) if av5 > 0 else 0
 
-            # رصد تضاعف السيولة 4 مرات على الأقل في آخر 5 دقائق بشمعة خضراء
             if vol_mult >= 4.0 and c5[-1][4] > c5[-1][1]:
                 tr = ex.fetch_trades(s, limit=25)
                 buy_u = sum((t['cost'] or t['price']*t['amount']) for t in tr if t.get('side') == 'buy')
@@ -77,7 +80,8 @@ while True:
                     )
                     send_tg(msg)
 
-        print(f"[{ts()}] 📡 مسح {len(active_list)} عملة من قائمة الحذف — لا يوجد انفجار سيولة مفاجئ حالياً...", flush=True)
+        print(f"[{ts()}] 📡 مسح {len(active_list)} عملة من قائمة الحذف...", flush=True)
     except Exception as e:
-        print(f"{R}[{ts()}] ⚠️ تنبيه: {e}{X}", flush=True)
+        print(f"[{ts()}] ⚠️ تنبيه: {e}", flush=True)
     time.sleep(15)
+    
