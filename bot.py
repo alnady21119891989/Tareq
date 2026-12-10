@@ -18,7 +18,7 @@ DELIST_TIERS = {
     'ZKL/USDT':(450.0,'كبيرة'),'ARCH/USDT':(450.0,'كبيرة'),'PLANET/USDT':(450.0,'كبيرة')
 }
 
-prev_data, vol_hist, alerted = {}, {}, {}
+prev_tk, p_hist, vol_hist, alerted, silent_alerted = {}, {}, {}, {}, {}
 
 def ts(): return datetime.now(timezone(timedelta(hours=3))).strftime('%H:%M:%S')
 
@@ -27,27 +27,20 @@ def day_ms():
     d = u.replace(hour=16, minute=0, second=0, microsecond=0)
     return int((d - timedelta(days=1) if u < d else d).timestamp() * 1000)
 
-def get_other_exchanges_coins():
-    # جمع كل العملات الموجودة في المنصات الكبرى الأخرى لاستبعادها
+def get_others():
     others = set()
-    ex_ids = ['binance', 'bybit', 'okx', 'kucoin', 'bitget', 'mexc', 'htx']
-    for eid in ex_ids:
+    for eid in ['binance', 'bybit', 'okx', 'kucoin', 'bitget', 'mexc', 'htx']:
         try:
-            e = getattr(ccxt, eid)({'enableRateLimit': True})
-            mk = e.load_markets()
-            for sym, info in mk.items():
-                if info.get('active', True) and info.get('base'):
-                    others.add(info['base'].upper())
-        except Exception:
-            continue
+            mk = getattr(ccxt, eid)({'enableRateLimit': True}).load_markets()
+            for sym, inf in mk.items():
+                if inf.get('active', True) and inf.get('base'): others.add(inf['base'].upper())
+        except Exception: continue
     return others
 
-def clean(s, m, other_bases):
+def clean(s, m, others):
     if not s.endswith('/USDT') or not m.get('active',True) or s in STABLES or s in MAJORS or any(t in s for t in BAD_T): return False
     b = s.split('/')[0].upper()
-    # استبعاد أي عملة موجودة في أي منصة أخرى (تُبقى الحصرية في Gate.io فقط)
-    if b in other_bases: return False
-    if len(b) >= 5 and b.endswith('X') and b[:-1].isalpha(): return False
+    if b in others or (len(b) >= 5 and b.endswith('X') and b[:-1].isalpha()): return False
     if any(k == b or (len(k) >= 4 and k in b) for k in BAD_K): return False
     inf = m.get('info', {})
     return not any(k in f"{inf.get('name','')} {inf.get('tags','')} {inf.get('category','')}".upper() for k in BAD_K)
@@ -56,11 +49,11 @@ def send_alert(title, msg, sym=None):
     print(f"\n🚨 {title}\n{msg}\n", flush=True)
     try:
         url = "https://" + "ntfy" + "." + "sh" + "/tareq_pump_2119"
-        hd = {'Title': title.encode('utf-8'), 'Priority': 'high'}
+        hd = {'Title': title.encode('utf-8'), 'Priority': 'urgent'}
         if sym:
             u = f"https://gate.io{sym.replace('/','_')}"
-            hd['Click'] = u; hd['Actions'] = f"view, فتح التداول {sym}, {u}".encode('utf-8')
-        urllib.request.urlopen(urllib.request.Request(url, data=msg.encode('utf-8'), headers=hd), timeout=10)
+            hd['Click'] = u; hd['Actions'] = f"view, فتح التداول فورا {sym}, {u}".encode('utf-8')
+        urllib.request.urlopen(urllib.request.Request(url, data=msg.encode('utf-8'), headers=hd), timeout=8)
     except Exception as e: print(f"[{ts()}] ❌ خطأ: {e}", flush=True)
 
 def netflows(s):
@@ -69,9 +62,7 @@ def netflows(s):
     nm, dm = int(time.time()*1000), day_ms()
     i5 = o5 = bc = idy = ody = 0
     for t in tr:
-        tm = t.get('timestamp') or 0
-        c = t.get('cost') or (t['price']*t['amount'])
-        ib = (t.get('side') == 'buy')
+        tm = t.get('timestamp') or 0; c = t.get('cost') or (t['price']*t['amount']); ib = (t.get('side') == 'buy')
         if tm >= dm:
             if ib: idy += c
             else: ody += c
@@ -81,70 +72,91 @@ def netflows(s):
     tot = i5 + o5
     return i5, o5, i5-o5, (i5/tot*100 if tot else 0), bc, idy, ody, idy-ody
 
-print(f"[{ts()}] 🔍 جاري فحص المنصات الأخرى لعزل العملات الحصرية في Gate.io فقط...", flush=True)
-other_bases = get_other_exchanges_coins()
+others = get_others()
 ex.load_markets()
-valid = {s for s, m in ex.markets.items() if clean(s, m, other_bases)}
+valid = {s for s, m in ex.markets.items() if clean(s, m, others)}
 delist = sorted([s for s in DELIST_TIERS if s in valid])
+send_alert("رادار الشرارة + التجميع الصامت يعمل!", f"يرصد الشرارة الفورية (3s) + عملات الحذف ذات الـ Net Inflow العالي والسعر الثابت ({len(delist)} حذف + {len(valid)} حصرية).")
 
-send_alert("رادار العملات الحصرية في Gate.io يعمل!", f"تم عزل {len(valid)} عملة حصرية في Gate.io فقط (منها {len(delist)} عملة حذف) غير موجودة في 7 منصات كبرى.")
-
+loop_cnt = 0
 while True:
     try:
         tk = ex.fetch_tickers()
+        now = time.time()
+
+        # 1. الصيد الفوري للشرارة في أول 3 ثوانٍ لعملات الحذف
         for s in delist:
-            if time.time() - alerted.get(s,0) < 1200: continue
-            d = tk.get(s, {}); p = d.get('last'); chg = d.get('percentage') or 0
-            if not p: continue
-            rq, tn = DELIST_TIERS[s]
-            try:
-                i5, o5, n5, bp, bc, idy, ody, ndy = netflows(s)
-                if n5 >= rq and bp >= 75 and bc >= 3 and ndy > 0:
-                    c15 = ex.fetch_ohlcv(s, '15m', limit=2)
-                    op = c15[-1][1] if c15 else p
-                    mv = ((p-op)/op*100) if op else 0
-                    if -1.5 <= mv <= 2.5:
+            d = tk.get(s, {}); p = d.get('last'); v24 = d.get('quoteVolume'); chg = d.get('percentage') or 0
+            if not p or v24 is None: continue
+            ph = p_hist.setdefault(s, [])
+            ph.append((now, p))
+            while ph and now - ph[0][0] > 300: ph.pop(0)
+
+            if s in prev_tk and now - alerted.get(s, 0) >= 900:
+                op, ov = prev_tk[s]
+                dv = max(0.0, v24 - ov)
+                rq, tn = DELIST_TIERS[s]
+                base_5m = ph[0][1] if ph else p
+                move_5m = ((p - base_5m) / base_5m * 100.0) if base_5m else 0.0
+
+                if dv >= rq and p >= op and -1.0 <= move_5m <= 12.0:
+                    i5, o5, n5, bp, bc, idy, ody, ndy = netflows(s)
+                    if n5 >= rq and bp >= 70 and bc >= 2:
                         ob = ex.fetch_order_book(s, limit=5)
                         bv = sum(b[1] for b in ob['bids']) if ob['bids'] else 0
                         av = sum(a[1] for a in ob['asks']) if ob['asks'] else 0
                         obr = (bv/av) if av else 0
-                        alerted[s] = time.time()
-                        msg = f"حصرية في Gate.io | الفئة: {tn}\nالسعر: {p} (15m:{mv:+.2f}% | اليوم:{chg:+.1f}%)\n⚡ 5m Net: +${n5:.2f} (شراء ${i5:.0f}/بيع ${o5:.0f})\n📅 اليوم Net: +${ndy:.2f} (دخول ${idy:.0f}/خروج ${ody:.0f})\nشراء:{bp:.0f}% ({bc} صفقات) | الدفتر:{obr:.1f}x | {ts()}"
-                        send_alert(f"[حصرية Gate - حذف {tn}] {s}", msg, s)
-            except Exception: continue
+                        alerted[s] = now
+                        msg = f"⚡ شرارة فورية (حصرية Gate - {tn})\nالسعر: {p} (حركة 5m: {move_5m:+.2f}% | اليوم: {chg:+.1f}%)\n💰 5m Net: +${n5:.2f} (شراء ${i5:.0f}/بيع ${o5:.0f})\n📅 اليوم Net: +${ndy:.2f} | شراء:{bp:.0f}% | الدفتر:{obr:.1f}x | {ts()}"
+                        send_alert(f"🚨 بداية بامب الآن: {s}", msg, s)
+            prev_tk[s] = (p, v24)
 
-        cands = []
-        for s in valid:
-            if s in DELIST_TIERS: continue
-            d = tk.get(s, {}); p = d.get('last'); v24 = d.get('quoteVolume'); chg = d.get('percentage') or 0
-            if not p or v24 is None: continue
-            dead, act = (v24 <= 15000), (15000 < v24 <= 50000000)
-            if not (dead or act): continue
-            if s in prev_data:
-                op, ov = prev_data[s]; dv = max(0.0, v24-ov); pj = ((p-op)/op*100) if op else 0
-                h = vol_hist.setdefault(s, [])
-                if len(h) >= 6 and time.time()-alerted.get(s,0) >= 1800:
-                    av20 = sum(h)/len(h); ml = (dv/av20) if av20 else 10.0
-                    if dead and dv >= 70 and ml >= 6 and 0 <= pj <= 3: cands.append((2, dv, ml, s, p, pj, chg, "حصرية ميتة تتجمع"))
-                    elif act and dv >= 1500 and ml >= 6 and 1.2 <= pj <= 10 and chg <= 30: cands.append((1, dv, ml, s, p, pj, chg, "انفجار حصرية نشطة"))
-                h.append(dv)
-                if len(h) > 15: h.pop(0)
-            prev_data[s] = (p, v24)
+        loop_cnt += 1
 
-        for pr, dv, ml, s, p, pj, chg, tg in sorted(cands, reverse=True)[:4]:
-            try:
-                i5, o5, n5, bp, bc, idy, ody, ndy = netflows(s)
-                ob = ex.fetch_order_book(s, limit=5)
-                bv = sum(b[1] for b in ob['bids']) if ob['bids'] else 0
-                av = sum(a[1] for a in ob['asks']) if ob['asks'] else 0
-                obr = (bv/av) if av else 0
-                if n5 >= (65 if pr==2 else 1000) and bp >= 70 and ndy > 0 and obr >= 1.4:
-                    alerted[s] = time.time()
-                    msg = f"حصرية في Gate.io | السعر: {p} (20s:{pj:+.2f}% | اليوم:{chg:+.1f}%)\n⚡ 5m Net: +${n5:.2f} (شراء ${i5:.0f}/بيع ${o5:.0f})\n📅 اليوم Net: +${ndy:.2f} (دخول ${idy:.0f}/خروج ${ody:.0f})\nشراء:{bp:.0f}% | سيولة:{ml:.1f}x | الدفتر:{obr:.1f}x | {ts()}"
-                    send_alert(f"[{tg}] سيولة مؤكدة: {s}", msg, s)
-            except Exception: continue
+        # 2. مسح كل 60 ثانية (20 دورة × 3s) لكشف عملات الحذف ذات الـ Net Inflow اليومي العالي والسعر الثابت
+        if loop_cnt % 20 == 0:
+            for s in delist:
+                if now - silent_alerted.get(s, 0) < 3600: continue # تنبيه مرة كل ساعة لكل عملة تتجمع بصمت
+                d = tk.get(s, {}); p = d.get('last'); chg = d.get('percentage') or 0
+                if not p or not (-3.0 <= chg <= 4.0): continue # شرط ثبات السعر اليومي
+                rq, tn = DELIST_TIERS[s]
+                try:
+                    i5, o5, n5, bp, bc, idy, ody, ndy = netflows(s)
+                    tot_d = idy + ody
+                    day_bpct = (idy / tot_d * 100.0) if tot_d > 0 else 0
+                    # إذا كان صافي التدفق اليومي >= ضعف عتبة العملة وبنسبة شراء يومية >= 68% والسعر لا يزال ثابتاً
+                    if ndy >= (rq * 1.5) and day_bpct >= 68.0:
+                        ob = ex.fetch_order_book(s, limit=5)
+                        bv = sum(b[1] for b in ob['bids']) if ob['bids'] else 0
+                        av = sum(a[1] for a in ob['asks']) if ob['asks'] else 0
+                        obr = (bv/av) if av else 0
+                        silent_alerted[s] = now
+                        msg = f"🤫 تجميع يومي صامت (الفئة: {tn})\nالسعر ثابت عند: {p} (تغير اليوم: {chg:+.2f}%)\n📅 صافي اليوم (Net Inflow): +${ndy:.2f} (شراء ${idy:.0f} / بيع ${ody:.0f})\nنسبة الشراء اليومي: {day_bpct:.0f}% | قوة الدفتر: {obr:.1f}x\n⏰ {ts()}"
+                        send_alert(f"🤫 [تجميع صامت عالي ST] {s}", msg, s)
+                except Exception: continue
 
-        print(f"[{ts()}] 💎 مسح العملات الحصرية في Gate.io ({len(delist)} حذف + {len(valid)} حصرية) | مرشحة: {len(cands)}", flush=True)
+        # 3. مسح باقي العملات الحصرية في Gate.io كل 15 ثانية
+        if loop_cnt % 5 == 0:
+            for s in valid:
+                if s in DELIST_TIERS: continue
+                d = tk.get(s, {}); p = d.get('last'); v24 = d.get('quoteVolume'); chg = d.get('percentage') or 0
+                if not p or v24 is None or v24 > 50000000: continue
+                if s in prev_tk and now - alerted.get(s, 0) >= 1800:
+                    op, ov = prev_tk[s]; dv = max(0.0, v24-ov); pj = ((p-op)/op*100) if op else 0
+                    h = vol_hist.setdefault(s, [])
+                    if len(h) >= 4:
+                        av15 = sum(h)/len(h); ml = (dv/av15) if av15 else 10.0
+                        dead = (v24 <= 15000)
+                        if (dead and dv >= 75 and ml >= 6 and 0.5 <= pj <= 6) or (not dead and dv >= 1200 and ml >= 6 and 1.2 <= pj <= 8 and chg <= 25):
+                            i5, o5, n5, bp, bc, idy, ody, ndy = netflows(s)
+                            if n5 >= (65 if dead else 900) and bp >= 70 and ndy > 0:
+                                alerted[s] = now
+                                msg = f"السعر: {p} (قفزة: {pj:+.2f}% | اليوم: {chg:+.1f}%)\n⚡ 5m Net: +${n5:.2f} | 📅 اليوم Net: +${ndy:.2f}\nشراء:{bp:.0f}% | سيولة:{ml:.1f}x | {ts()}"
+                                send_alert(f"[حصرية Gate] شرارة سيولة: {s}", msg, s)
+                    h.append(dv)
+                    if len(h) > 12: h.pop(0)
+                prev_tk[s] = (p, v24)
+            print(f"[{ts()}] ⚡ رادار 3s + كاشف التجميع الصامت نشط ({len(delist)} حذف + {len(valid)} حصرية)", flush=True)
+
     except Exception as e: print(f"[{ts()}] ⚠️ تنبيه: {e}", flush=True)
-    time.sleep(20)
-                
+    time.sleep(3)
